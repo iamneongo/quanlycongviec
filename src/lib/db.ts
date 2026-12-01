@@ -1,0 +1,985 @@
+import { Pool, PoolClient } from "pg";
+import { INITIAL_BOARDS, INITIAL_DEPARTMENTS } from "@/data/initialData";
+import {
+  AppNotification,
+  Board,
+  Department,
+  NotificationType,
+  ProjectStatus,
+  StaffUser,
+  Task,
+  UserRole,
+} from "@/types/board";
+import { hashPassword, verifyPassword } from "@/lib/auth";
+
+declare global {
+  var __pgPool: Pool | undefined;
+}
+
+function getPool(): Pool {
+  if (!process.env.DATABASE_URL) {
+    throw new Error("DATABASE_URL is not configured in environment variables.");
+  }
+  if (!globalThis.__pgPool) {
+    globalThis.__pgPool = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: { rejectUnauthorized: false },
+      max: 10,
+    });
+  }
+  return globalThis.__pgPool;
+}
+
+async function createTables(client: PoolClient) {
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS departments (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      icon TEXT NOT NULL,
+      color TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      employee_code TEXT UNIQUE,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'member',
+      department_id TEXT REFERENCES departments(id) ON DELETE SET NULL,
+      title TEXT NOT NULL DEFAULT '',
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS boards (
+      id TEXT PRIMARY KEY,
+      department_id TEXT REFERENCES departments(id) ON DELETE SET NULL,
+      icon TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      client_name TEXT,
+      location TEXT,
+      project_status TEXT DEFAULT 'design',
+      project_lead TEXT,
+      columns JSONB NOT NULL DEFAULT '[]'::jsonb,
+      timeline_steps JSONB NOT NULL DEFAULT '[]'::jsonb,
+      sort_order INTEGER NOT NULL DEFAULT 0
+    );
+
+    ALTER TABLE boards ALTER COLUMN department_id DROP NOT NULL;
+
+    ALTER TABLE boards ADD COLUMN IF NOT EXISTS client_name TEXT;
+    ALTER TABLE boards ADD COLUMN IF NOT EXISTS location TEXT;
+    ALTER TABLE boards ADD COLUMN IF NOT EXISTS project_status TEXT DEFAULT 'design';
+    ALTER TABLE boards ADD COLUMN IF NOT EXISTS project_lead TEXT;
+
+    CREATE TABLE IF NOT EXISTS tasks (
+      id TEXT PRIMARY KEY,
+      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      column_id TEXT NOT NULL,
+      department_id TEXT,
+      step_id TEXT,
+      sponsor TEXT,
+      handoffs JSONB NOT NULL DEFAULT '[]'::jsonb,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      priority TEXT NOT NULL DEFAULT 'medium',
+      tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+      due_date TEXT,
+      assignee TEXT,
+      folder_name TEXT,
+      documents JSONB NOT NULL DEFAULT '[]'::jsonb,
+      subtasks JSONB NOT NULL DEFAULT '[]'::jsonb,
+      history JSONB NOT NULL DEFAULT '[]'::jsonb,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS department_id TEXT;
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS history JSONB NOT NULL DEFAULT '[]'::jsonb;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_code TEXT;
+    ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS users_employee_code_uidx
+      ON users (LOWER(employee_code))
+      WHERE employee_code IS NOT NULL;
+    WITH numbered AS (
+      SELECT id, ROW_NUMBER() OVER (ORDER BY created_at ASC, id ASC) AS rn
+      FROM users
+      WHERE employee_code IS NULL OR employee_code = ''
+    )
+    UPDATE users u
+      SET employee_code = 'NV' || LPAD(numbered.rn::text, 3, '0')
+      FROM numbered
+      WHERE u.id = numbered.id;
+    UPDATE users
+      SET role = CASE
+        WHEN role IN ('director', 'manager') THEN 'admin'
+        WHEN role = 'staff' THEN 'member'
+        ELSE role
+      END
+      WHERE role IN ('director', 'manager', 'staff');
+
+    CREATE TABLE IF NOT EXISTS notifications (
+      id TEXT PRIMARY KEY,
+      recipient_user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+      recipient_name TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      message TEXT NOT NULL,
+      board_id TEXT,
+      task_id TEXT,
+      is_read BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS notifications_recipient_idx
+      ON notifications (recipient_name, created_at DESC);
+  `);
+}
+
+export async function loadWorkspaceFromDb(): Promise<{
+  departments: Department[];
+  boards: Board[];
+  users: StaffUser[];
+}> {
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await createTables(client);
+
+    const deptRows = await client.query<{
+      id: string;
+      name: string;
+      icon: string;
+      color: Department["color"];
+    }>("SELECT id, name, icon, color FROM departments ORDER BY sort_order ASC");
+
+    const userRows = await client.query<{
+      id: string;
+      employee_code: string | null;
+      name: string;
+      email: string | null;
+      role: UserRole;
+      department_id: string | null;
+      title: string;
+      active: boolean;
+      created_at: Date | string;
+    }>(
+      `SELECT id, employee_code, name, email, role, department_id, title, active, created_at
+       FROM users
+       ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, name ASC`
+    );
+
+    const boardRows = await client.query<{
+      id: string;
+      department_id: string;
+      icon: string;
+      title: string;
+      description: string;
+      client_name: string | null;
+      location: string | null;
+      project_status: ProjectStatus | null;
+      project_lead: string | null;
+      columns: Board["columns"];
+      timeline_steps: Board["timelineSteps"];
+    }>(
+      `SELECT id, department_id, icon, title, description,
+              client_name, location, project_status, project_lead,
+              columns, timeline_steps
+       FROM boards ORDER BY sort_order ASC`
+    );
+
+    const taskRows = await client.query<{
+      id: string;
+      board_id: string;
+      column_id: string;
+      department_id: string | null;
+      step_id: string | null;
+      sponsor: string | null;
+      handoffs: Task["handoffs"];
+      title: string;
+      description: string;
+      priority: Task["priority"];
+      tags: Task["tags"];
+      due_date: string | null;
+      assignee: string | null;
+      folder_name: string | null;
+      documents: Task["documents"];
+      subtasks: Task["subtasks"];
+      history: Task["history"];
+      created_at: Date | string;
+    }>(
+      `SELECT id, board_id, column_id, department_id, step_id, sponsor, handoffs,
+              title, description, priority, tags, due_date, assignee,
+              folder_name, documents, subtasks, history, created_at
+       FROM tasks
+       ORDER BY sort_order ASC`
+    );
+
+    const tasksByBoard = new Map<string, Task[]>();
+    for (const r of taskRows.rows) {
+      const list = tasksByBoard.get(r.board_id) ?? [];
+      list.push({
+        id: r.id,
+        columnId: r.column_id,
+        departmentId: r.department_id ?? undefined,
+        stepId: r.step_id ?? undefined,
+        sponsor: r.sponsor ?? undefined,
+        handoffs: r.handoffs ?? [],
+        title: r.title,
+        description: r.description ?? "",
+        priority: r.priority,
+        tags: r.tags ?? [],
+        dueDate: r.due_date ?? undefined,
+        assignee: r.assignee ?? undefined,
+        folderName: r.folder_name ?? undefined,
+        documents: r.documents ?? [],
+        subtasks: r.subtasks ?? [],
+        history: r.history ?? [],
+        createdAt:
+          r.created_at instanceof Date
+            ? r.created_at.toISOString()
+            : String(r.created_at),
+      });
+      tasksByBoard.set(r.board_id, list);
+    }
+
+    const initialBoardMap = new Map(INITIAL_BOARDS.map((ib) => [ib.id, ib]));
+    const boards: Board[] = boardRows.rows.map((b) => {
+      const fallback = initialBoardMap.get(b.id);
+      return {
+        id: b.id,
+        departmentId: b.department_id,
+        icon: b.icon,
+        title: b.title,
+        description: b.description ?? "",
+        clientName: b.client_name ?? fallback?.clientName,
+        location: b.location ?? fallback?.location,
+        projectStatus: b.project_status ?? fallback?.projectStatus ?? "design",
+        projectLead: b.project_lead ?? fallback?.projectLead,
+        columns: b.columns ?? [],
+        timelineSteps: b.timeline_steps ?? [],
+        tasks: tasksByBoard.get(b.id) ?? [],
+      };
+    });
+
+    return {
+      departments: deptRows.rows,
+      boards,
+      users: userRows.rows.map((u) => ({
+        id: u.id,
+        employeeCode: u.employee_code ?? "",
+        name: u.name,
+        email: u.email ?? "",
+        role: u.role,
+        departmentId: u.department_id ?? undefined,
+        title: u.title,
+        active: u.active,
+        createdAt:
+          u.created_at instanceof Date
+            ? u.created_at.toISOString()
+            : String(u.created_at),
+      })),
+    };
+  } finally {
+    client.release();
+  }
+}
+
+export async function listUsersFromDb(): Promise<StaffUser[]> {
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await createTables(client);
+    const res = await client.query<{
+      id: string;
+      employee_code: string | null;
+      name: string;
+      email: string | null;
+      role: UserRole;
+      department_id: string | null;
+      title: string;
+      active: boolean;
+      created_at: Date | string;
+    }>(
+      `SELECT id, employee_code, name, email, role, department_id, title, active, created_at
+       FROM users
+       ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, name ASC`
+    );
+    return res.rows.map((u) => ({
+      id: u.id,
+      employeeCode: u.employee_code ?? "",
+      name: u.name,
+      email: u.email ?? "",
+      role: u.role,
+      departmentId: u.department_id ?? undefined,
+      title: u.title,
+      active: u.active,
+      createdAt:
+        u.created_at instanceof Date
+          ? u.created_at.toISOString()
+          : String(u.created_at),
+    }));
+  } finally {
+    client.release();
+  }
+}
+
+export async function getUserByIdFromDb(id: string): Promise<StaffUser | null> {
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await createTables(client);
+    const res = await client.query<{
+      id: string;
+      employee_code: string | null;
+      name: string;
+      email: string | null;
+      role: UserRole;
+      department_id: string | null;
+      title: string;
+      active: boolean;
+    }>(
+      "SELECT id, employee_code, name, email, role, department_id, title, active FROM users WHERE id = $1",
+      [id]
+    );
+    const u = res.rows[0];
+    if (!u) return null;
+    return {
+      id: u.id,
+      employeeCode: u.employee_code ?? "",
+      name: u.name,
+      email: u.email ?? "",
+      role: u.role,
+      departmentId: u.department_id ?? undefined,
+      title: u.title,
+      active: u.active,
+    };
+  } finally {
+    client.release();
+  }
+}
+
+export async function countUsersInDb(): Promise<number> {
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await createTables(client);
+    const res = await client.query<{ cnt: string }>("SELECT COUNT(*)::text AS cnt FROM users");
+    return Number(res.rows[0]?.cnt ?? 0);
+  } finally {
+    client.release();
+  }
+}
+
+export async function verifyUserCredentials(
+  employeeCode: string,
+  password: string
+): Promise<{ user: StaffUser | null; error?: string }> {
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await createTables(client);
+    const res = await client.query<{
+      id: string;
+      employee_code: string | null;
+      name: string;
+      email: string | null;
+      password_hash: string;
+      role: UserRole;
+      department_id: string | null;
+      title: string;
+      active: boolean;
+    }>(
+      "SELECT id, employee_code, name, email, password_hash, role, department_id, title, active FROM users WHERE LOWER(employee_code) = LOWER($1)",
+      [employeeCode.trim()]
+    );
+    const row = res.rows[0];
+    if (!row || !verifyPassword(password, row.password_hash)) {
+      return { user: null, error: "Mã nhân viên hoặc mật khẩu không đúng." };
+    }
+    if (!row.active) {
+      return { user: null, error: "Tài khoản này đang bị tạm khóa." };
+    }
+    return {
+      user: {
+        id: row.id,
+        employeeCode: row.employee_code ?? "",
+        name: row.name,
+        email: row.email ?? "",
+        role: row.role,
+        departmentId: row.department_id ?? undefined,
+        title: row.title,
+        active: row.active,
+      },
+    };
+  } finally {
+    client.release();
+  }
+}
+
+export async function createUserInDb(input: {
+  employeeCode?: string;
+  name: string;
+  email?: string;
+  password: string;
+  role: UserRole;
+  departmentId?: string;
+  title: string;
+}): Promise<StaffUser> {
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await createTables(client);
+    const id = `user-${Date.now()}`;
+    const passwordHash = hashPassword(input.password);
+    let code = input.employeeCode?.trim().toUpperCase() || "";
+    if (!code) {
+      const cntRes = await client.query<{ cnt: string }>("SELECT COUNT(*)::text AS cnt FROM users");
+      const nextNum = Number(cntRes.rows[0]?.cnt ?? 0) + 1;
+      code = `NV${String(nextNum).padStart(3, "0")}`;
+    }
+    const emailVal = input.email?.trim() ? input.email.trim().toLowerCase() : null;
+    const res = await client.query<{
+      id: string;
+      employee_code: string | null;
+      name: string;
+      email: string | null;
+      role: UserRole;
+      department_id: string | null;
+      title: string;
+      active: boolean;
+      created_at: Date;
+    }>(
+      `INSERT INTO users (id, employee_code, name, email, password_hash, role, department_id, title, active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE)
+       RETURNING id, employee_code, name, email, role, department_id, title, active, created_at`,
+      [
+        id,
+        code,
+        input.name.trim(),
+        emailVal,
+        passwordHash,
+        input.role,
+        input.departmentId || null,
+        input.title.trim(),
+      ]
+    );
+    const u = res.rows[0];
+    return {
+      id: u.id,
+      employeeCode: u.employee_code ?? code,
+      name: u.name,
+      email: u.email ?? "",
+      role: u.role,
+      departmentId: u.department_id ?? undefined,
+      title: u.title,
+      active: u.active,
+      createdAt: u.created_at.toISOString(),
+    };
+  } finally {
+    client.release();
+  }
+}
+
+export async function updateUserInDb(
+  id: string,
+  patch: {
+    employeeCode?: string;
+    name?: string;
+    email?: string | null;
+    role?: UserRole;
+    departmentId?: string | null;
+    title?: string;
+    active?: boolean;
+    password?: string;
+  }
+): Promise<StaffUser | null> {
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await createTables(client);
+    const fields: string[] = [];
+    const values: unknown[] = [];
+    let idx = 1;
+
+    if (patch.employeeCode !== undefined) {
+      const code = patch.employeeCode.trim().toUpperCase();
+      if (code) {
+        fields.push(`employee_code = $${idx++}`);
+        values.push(code);
+      }
+    }
+    if (patch.name !== undefined) {
+      fields.push(`name = $${idx++}`);
+      values.push(patch.name.trim());
+    }
+    if (patch.email !== undefined) {
+      const emailVal = patch.email?.trim() ? patch.email.trim().toLowerCase() : null;
+      fields.push(`email = $${idx++}`);
+      values.push(emailVal);
+    }
+    if (patch.role !== undefined) {
+      fields.push(`role = $${idx++}`);
+      values.push(patch.role);
+    }
+    if (patch.departmentId !== undefined) {
+      fields.push(`department_id = $${idx++}`);
+      values.push(patch.departmentId || null);
+    }
+    if (patch.title !== undefined) {
+      fields.push(`title = $${idx++}`);
+      values.push(patch.title.trim());
+    }
+    if (patch.active !== undefined) {
+      fields.push(`active = $${idx++}`);
+      values.push(patch.active);
+    }
+    if (patch.password) {
+      fields.push(`password_hash = $${idx++}`);
+      values.push(hashPassword(patch.password));
+    }
+
+    if (fields.length === 0) return getUserByIdFromDb(id);
+    values.push(id);
+
+    const res = await client.query<{
+      id: string;
+      employee_code: string | null;
+      name: string;
+      email: string | null;
+      role: UserRole;
+      department_id: string | null;
+      title: string;
+      active: boolean;
+    }>(
+      `UPDATE users SET ${fields.join(", ")} WHERE id = $${idx}
+       RETURNING id, employee_code, name, email, role, department_id, title, active`,
+      values
+    );
+    const u = res.rows[0];
+    if (!u) return null;
+    return {
+      id: u.id,
+      employeeCode: u.employee_code ?? "",
+      name: u.name,
+      email: u.email ?? "",
+      role: u.role,
+      departmentId: u.department_id ?? undefined,
+      title: u.title,
+      active: u.active,
+    };
+  } finally {
+    client.release();
+  }
+}
+
+export async function deleteUserInDb(id: string): Promise<void> {
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await client.query("DELETE FROM users WHERE id = $1", [id]);
+  } finally {
+    client.release();
+  }
+}
+
+export async function listDepartmentsFromDb(): Promise<Department[]> {
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await createTables(client);
+    const res = await client.query<{
+      id: string;
+      name: string;
+      icon: string;
+      color: Department["color"];
+    }>("SELECT id, name, icon, color FROM departments ORDER BY sort_order ASC");
+    return res.rows;
+  } finally {
+    client.release();
+  }
+}
+
+export async function createDepartmentInDb(input: {
+  name: string;
+  icon: string;
+  color: Department["color"];
+}): Promise<Department> {
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await createTables(client);
+    const maxRes = await client.query<{ max_order: number | null }>(
+      "SELECT MAX(sort_order) AS max_order FROM departments"
+    );
+    const nextOrder = (maxRes.rows[0]?.max_order ?? -1) + 1;
+    const id = `dept-${Date.now()}`;
+    const res = await client.query<{
+      id: string;
+      name: string;
+      icon: string;
+      color: Department["color"];
+    }>(
+      `INSERT INTO departments (id, name, icon, color, sort_order)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, name, icon, color`,
+      [id, input.name.trim(), input.icon || "🏢", input.color || "blue", nextOrder]
+    );
+    return res.rows[0];
+  } finally {
+    client.release();
+  }
+}
+
+export async function updateDepartmentInDb(
+  id: string,
+  patch: { name?: string; icon?: string; color?: Department["color"] }
+): Promise<Department | null> {
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await createTables(client);
+    const fields: string[] = [];
+    const values: unknown[] = [];
+    let idx = 1;
+    if (patch.name !== undefined) {
+      fields.push(`name = $${idx++}`);
+      values.push(patch.name.trim());
+    }
+    if (patch.icon !== undefined) {
+      fields.push(`icon = $${idx++}`);
+      values.push(patch.icon);
+    }
+    if (patch.color !== undefined) {
+      fields.push(`color = $${idx++}`);
+      values.push(patch.color);
+    }
+    if (fields.length === 0) return null;
+    values.push(id);
+    const res = await client.query<{
+      id: string;
+      name: string;
+      icon: string;
+      color: Department["color"];
+    }>(
+      `UPDATE departments SET ${fields.join(", ")} WHERE id = $${idx}
+       RETURNING id, name, icon, color`,
+      values
+    );
+    return res.rows[0] ?? null;
+  } finally {
+    client.release();
+  }
+}
+
+export async function deleteDepartmentInDb(id: string): Promise<void> {
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    // Reassign any boards referencing this department to another remaining department
+    // so deleting a department never cascades and wipes out Công trình boards!
+    const otherRes = await client.query<{ id: string }>(
+      "SELECT id FROM departments WHERE id <> $1 ORDER BY sort_order ASC LIMIT 1",
+      [id]
+    );
+    const fallbackId = otherRes.rows[0]?.id;
+    if (!fallbackId) {
+      throw new Error("Không thể xóa phòng ban cuối cùng.");
+    }
+    await client.query("BEGIN");
+    await client.query(
+      "UPDATE boards SET department_id = $1 WHERE department_id = $2",
+      [fallbackId, id]
+    );
+    await client.query("DELETE FROM departments WHERE id = $1", [id]);
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function saveWorkspaceToDb(
+  departments: Department[],
+  boards: Board[]
+): Promise<void> {
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await createTables(client);
+    await client.query("BEGIN");
+
+    // Upsert departments without deleting existing ones so users.department_id is preserved
+    for (let i = 0; i < departments.length; i++) {
+      const d = departments[i];
+      await client.query(
+        `INSERT INTO departments (id, name, icon, color, sort_order)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (id) DO UPDATE SET
+           name = EXCLUDED.name,
+           icon = EXCLUDED.icon,
+           color = EXCLUDED.color,
+           sort_order = EXCLUDED.sort_order`,
+        [d.id, d.name, d.icon, d.color, i]
+      );
+    }
+
+    const boardIds = boards.map((b) => b.id);
+    if (boardIds.length > 0) {
+      await client.query(
+        "DELETE FROM boards WHERE NOT (id = ANY($1::text[]))",
+        [boardIds]
+      );
+    } else {
+      await client.query("DELETE FROM boards");
+    }
+
+    await client.query("DELETE FROM tasks");
+
+    for (let i = 0; i < boards.length; i++) {
+      const b = boards[i];
+      await client.query(
+        `INSERT INTO boards (
+          id, department_id, icon, title, description,
+          client_name, location, project_status, project_lead,
+          columns, timeline_steps, sort_order
+        )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12)
+         ON CONFLICT (id) DO UPDATE SET
+           department_id = EXCLUDED.department_id,
+           icon = EXCLUDED.icon,
+           title = EXCLUDED.title,
+           description = EXCLUDED.description,
+           client_name = EXCLUDED.client_name,
+           location = EXCLUDED.location,
+           project_status = EXCLUDED.project_status,
+           project_lead = EXCLUDED.project_lead,
+           columns = EXCLUDED.columns,
+           timeline_steps = EXCLUDED.timeline_steps,
+           sort_order = EXCLUDED.sort_order`,
+        [
+          b.id,
+          b.departmentId || null,
+          b.icon,
+          b.title,
+          b.description,
+          b.clientName ?? null,
+          b.location ?? null,
+          b.projectStatus ?? "design",
+          b.projectLead ?? null,
+          JSON.stringify(b.columns),
+          JSON.stringify(b.timelineSteps),
+          i,
+        ]
+      );
+
+      for (let j = 0; j < b.tasks.length; j++) {
+        const t = b.tasks[j];
+        await client.query(
+          `INSERT INTO tasks (
+            id, board_id, column_id, department_id, step_id, sponsor, handoffs,
+            title, description, priority, tags, due_date, assignee,
+            folder_name, documents, subtasks, history, sort_order, created_at
+          ) VALUES (
+            $1, $2, $3, $4, $5, $6, $7::jsonb,
+            $8, $9, $10, $11::jsonb, $12, $13,
+            $14, $15::jsonb, $16::jsonb, $17::jsonb, $18, $19
+          )`,
+          [
+            t.id,
+            b.id,
+            t.columnId,
+            t.departmentId ?? null,
+            t.stepId ?? null,
+            t.sponsor ?? null,
+            JSON.stringify(t.handoffs ?? []),
+            t.title,
+            t.description ?? "",
+            t.priority ?? "medium",
+            JSON.stringify(t.tags ?? []),
+            t.dueDate ?? null,
+            t.assignee ?? null,
+            t.folderName ?? null,
+            JSON.stringify(t.documents ?? []),
+            JSON.stringify(t.subtasks ?? []),
+            JSON.stringify(t.history ?? []),
+            j,
+            t.createdAt || new Date().toISOString(),
+          ]
+        );
+      }
+    }
+
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function resetWorkspaceInDb(): Promise<{
+  departments: Department[];
+  boards: Board[];
+}> {
+  await saveWorkspaceToDb(INITIAL_DEPARTMENTS, INITIAL_BOARDS);
+  return {
+    departments: INITIAL_DEPARTMENTS,
+    boards: INITIAL_BOARDS,
+  };
+}
+
+export async function listNotificationsForUser(
+  user: StaffUser
+): Promise<AppNotification[]> {
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await createTables(client);
+    const res = await client.query<{
+      id: string;
+      recipient_user_id: string | null;
+      recipient_name: string;
+      actor_name: string;
+      type: NotificationType;
+      title: string;
+      message: string;
+      board_id: string | null;
+      task_id: string | null;
+      is_read: boolean;
+      created_at: Date | string;
+    }>(
+      `SELECT id, recipient_user_id, recipient_name, actor_name, type, title, message,
+              board_id, task_id, is_read, created_at
+       FROM notifications
+       WHERE recipient_user_id = $1 OR LOWER(recipient_name) = LOWER($2)
+       ORDER BY created_at DESC
+       LIMIT 40`,
+      [user.id, user.name]
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      recipientUserId: r.recipient_user_id ?? undefined,
+      recipientName: r.recipient_name,
+      actorName: r.actor_name,
+      type: r.type,
+      title: r.title,
+      message: r.message,
+      boardId: r.board_id ?? undefined,
+      taskId: r.task_id ?? undefined,
+      read: r.is_read,
+      createdAt:
+        r.created_at instanceof Date
+          ? r.created_at.toISOString()
+          : String(r.created_at),
+    }));
+  } finally {
+    client.release();
+  }
+}
+
+export async function createNotificationsInDb(
+  items: {
+    recipientName: string;
+    actorName: string;
+    type: NotificationType;
+    title: string;
+    message: string;
+    boardId?: string;
+    taskId?: string;
+  }[]
+): Promise<AppNotification[]> {
+  const valid = items.filter(
+    (item) =>
+      item.recipientName.trim() &&
+      item.recipientName.trim().toLowerCase() !== item.actorName.trim().toLowerCase()
+  );
+  if (valid.length === 0) return [];
+
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await createTables(client);
+    const userRes = await client.query<{ id: string; name: string }>(
+      "SELECT id, name FROM users"
+    );
+    const userIdByName = new Map(
+      userRes.rows.map((u) => [u.name.trim().toLowerCase(), u.id])
+    );
+
+    const created: AppNotification[] = [];
+    for (let i = 0; i < valid.length; i++) {
+      const item = valid[i];
+      const id = `notif-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`;
+      const recUserId =
+        userIdByName.get(item.recipientName.trim().toLowerCase()) ?? null;
+      const res = await client.query<{ created_at: Date }>(
+        `INSERT INTO notifications (
+          id, recipient_user_id, recipient_name, actor_name, type, title, message, board_id, task_id, is_read
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE)
+        RETURNING created_at`,
+        [
+          id,
+          recUserId,
+          item.recipientName.trim(),
+          item.actorName.trim(),
+          item.type,
+          item.title,
+          item.message,
+          item.boardId ?? null,
+          item.taskId ?? null,
+        ]
+      );
+      created.push({
+        id,
+        recipientUserId: recUserId ?? undefined,
+        recipientName: item.recipientName.trim(),
+        actorName: item.actorName.trim(),
+        type: item.type,
+        title: item.title,
+        message: item.message,
+        boardId: item.boardId,
+        taskId: item.taskId,
+        read: false,
+        createdAt: res.rows[0].created_at.toISOString(),
+      });
+    }
+    return created;
+  } finally {
+    client.release();
+  }
+}
+
+export async function markNotificationsReadInDb(
+  user: StaffUser,
+  notificationId?: string
+): Promise<void> {
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await createTables(client);
+    if (notificationId) {
+      await client.query(
+        `UPDATE notifications
+         SET is_read = TRUE
+         WHERE id = $1 AND (recipient_user_id = $2 OR LOWER(recipient_name) = LOWER($3))`,
+        [notificationId, user.id, user.name]
+      );
+    } else {
+      await client.query(
+        `UPDATE notifications
+         SET is_read = TRUE
+         WHERE recipient_user_id = $1 OR LOWER(recipient_name) = LOWER($2)`,
+        [user.id, user.name]
+      );
+    }
+  } finally {
+    client.release();
+  }
+}
