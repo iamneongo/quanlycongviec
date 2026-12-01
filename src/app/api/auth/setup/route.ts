@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { SESSION_COOKIE_NAME, signSessionToken } from "@/lib/auth";
+import { assertSessionSecretConfigured, SESSION_COOKIE_NAME, signSessionToken } from "@/lib/auth";
 import { countUsersInDb, createUserInDb } from "@/lib/db";
 
 export async function GET() {
@@ -14,6 +14,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    assertSessionSecretConfigured();
     const count = await countUsersInDb();
     if (count > 0) {
       return NextResponse.json(

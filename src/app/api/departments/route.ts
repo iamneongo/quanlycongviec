@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { createDepartmentInDb, listDepartmentsFromDb } from "@/lib/db";
 import { TagColor } from "@/types/board";
+import { requireUser } from "@/lib/apiAuth";
 
 export async function GET() {
   try {
+    const auth = await requireUser();
+    if (auth.error) return auth.error;
     const departments = await listDepartmentsFromDb();
     return NextResponse.json({ departments });
   } catch (err) {
@@ -17,6 +20,8 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const auth = await requireUser(true);
+    if (auth.error) return auth.error;
     const body = (await request.json()) as {
       name?: string;
       icon?: string;

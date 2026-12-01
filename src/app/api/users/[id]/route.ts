@@ -9,7 +9,7 @@ async function requireAdmin() {
     return NextResponse.json({ error: "Chưa đăng nhập." }, { status: 401 });
   }
   const actor = await getUserByIdFromDb(sessionId);
-  if (!actor || actor.role !== "admin") {
+  if (!actor || !actor.active || actor.role !== "admin") {
     return NextResponse.json(
       { error: "Chỉ tài khoản Quản trị mới có quyền thao tác." },
       { status: 403 }

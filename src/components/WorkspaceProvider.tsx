@@ -80,6 +80,8 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const [activeBoardId, setActiveBoardId] = useState<string>("");
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveBlocked, setSaveBlocked] = useState(false);
   const [syncStatus, setSyncStatus] = useState<
     "loading" | "saving" | "saved" | "error"
   >("loading");
@@ -109,20 +111,32 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   );
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveChainRef = useRef<Promise<void>>(Promise.resolve());
+  const revisionRef = useRef<number | null>(null);
+  const boardsRef = useRef<Board[]>([]);
+  const saveBlockedRef = useRef(false);
+  const saveEpochRef = useRef(0);
 
   const fetchAll = useCallback(async () => {
     setSyncStatus("loading");
     setLoadError(null);
     try {
-      const [wsRes, meRes] = await Promise.all([
-        fetch("/api/workspace", { cache: "no-store" }),
-        fetch("/api/auth/me", { cache: "no-store" }),
-      ]);
+      const meRes = await fetch("/api/auth/me", { cache: "no-store" });
+      if (!meRes.ok) throw new Error("Không thể xác minh phiên đăng nhập.");
+      const me = (await meRes.json()) as { user: StaffUser | null };
+      if (!me.user) {
+        setCurrentUser(null);
+        setLoaded(true);
+        router.replace("/login");
+        return;
+      }
+      const wsRes = await fetch("/api/workspace", { cache: "no-store" });
       if (!wsRes.ok) throw new Error("Không thể tải dữ liệu từ hệ thống.");
       const data = (await wsRes.json()) as {
         departments: Department[];
         boards: Board[];
         users?: StaffUser[];
+        revision: number;
       };
       const params = new URLSearchParams(window.location.search);
       const requestedBoard = params.get("board");
@@ -133,86 +147,70 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
       setDepartments(data.departments ?? []);
       setBoardsState(data.boards ?? []);
+      boardsRef.current = data.boards ?? [];
+      revisionRef.current = data.revision;
+      saveEpochRef.current += 1;
+      saveBlockedRef.current = false;
+      setSaveBlocked(false);
+      setSaveError(null);
       setUsers(data.users ?? []);
       setActiveBoardId((prev) =>
         prev && data.boards?.some((b) => b.id === prev) ? prev : initialBoardId
       );
 
-      if (meRes.ok) {
-        const me = (await meRes.json()) as { user: StaffUser | null };
-        setCurrentUser(me.user ?? null);
-      }
+      setCurrentUser(me.user);
       setLoaded(true);
       setSyncStatus("saved");
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Lỗi kết nối máy chủ.");
       setSyncStatus("error");
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
-    let cancelled = false;
-    Promise.all([
-      fetch("/api/workspace", { cache: "no-store" }).then(async (res) => {
-        if (!res.ok) throw new Error("Không thể tải dữ liệu từ hệ thống.");
-        return (await res.json()) as {
-          departments: Department[];
-          boards: Board[];
-          users?: StaffUser[];
-        };
-      }),
-      fetch("/api/auth/me", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : { user: null }))
-        .catch(() => ({ user: null })),
-    ])
-      .then(([data, me]) => {
-        if (cancelled) return;
-        const params = new URLSearchParams(window.location.search);
-        const requestedBoard = params.get("board");
-        const initialBoardId =
-          requestedBoard && data.boards?.some((b) => b.id === requestedBoard)
-            ? requestedBoard
-            : data.boards?.[0]?.id ?? "";
-
-        setDepartments(data.departments ?? []);
-        setBoardsState(data.boards ?? []);
-        setUsers(data.users ?? []);
-        setActiveBoardId(initialBoardId);
-        setCurrentUser((me as { user: StaffUser | null }).user ?? null);
-        setLoaded(true);
-        setSyncStatus("saved");
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setLoadError(err instanceof Error ? err.message : "Lỗi kết nối máy chủ.");
-        setSyncStatus("error");
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    const timer = setTimeout(() => void fetchAll(), 0);
+    return () => clearTimeout(timer);
+  }, [fetchAll]);
 
   const persistWorkspace = useCallback(
     (nextDepartments: Department[], nextBoards: Board[]) => {
+      if (saveBlockedRef.current) return;
+      const saveEpoch = saveEpochRef.current;
       setSyncStatus("saving");
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(async () => {
-        try {
+      saveTimerRef.current = setTimeout(() => {
+        saveTimerRef.current = null;
+        saveChainRef.current = saveChainRef.current.then(async () => {
+          if (saveBlockedRef.current || saveEpoch !== saveEpochRef.current || revisionRef.current === null) return;
           const res = await fetch("/api/workspace", {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
-            keepalive: true,
             body: JSON.stringify({
               departments: nextDepartments,
               boards: nextBoards,
+              revision: revisionRef.current,
             }),
           });
-          if (!res.ok) throw new Error("Save failed");
+          if (res.status === 409) {
+            saveBlockedRef.current = true;
+            saveEpochRef.current += 1;
+            setSaveBlocked(true);
+            setSaveError("Dữ liệu đã thay đổi ở phiên khác. Sao chép nội dung cần giữ, rồi tải dữ liệu mới.");
+            setSyncStatus("error");
+            return;
+          }
+          if (!res.ok) {
+            const result = (await res.json()) as { error?: string };
+            throw new Error(result.error || "Không thể lưu dữ liệu.");
+          }
+          const result = (await res.json()) as { revision: number };
+          revisionRef.current = result.revision;
+          setSaveError(null);
           setSyncStatus("saved");
-        } catch {
+        }).catch((error) => {
+          setSaveError(error instanceof Error ? error.message : "Không thể lưu dữ liệu.");
           setSyncStatus("error");
-        }
+        });
       }, 150);
     },
     []
@@ -220,14 +218,21 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
   const setBoards = useCallback(
     (updater: Board[] | ((prev: Board[]) => Board[])) => {
-      setBoardsState((prev) => {
-        const next = typeof updater === "function" ? updater(prev) : updater;
-        persistWorkspace(departments, next);
-        return next;
-      });
+      const next = typeof updater === "function" ? updater(boardsRef.current) : updater;
+      boardsRef.current = next;
+      setBoardsState(next);
+      persistWorkspace(departments, next);
     },
     [departments, persistWorkspace]
   );
+
+  const refreshWorkspace = useCallback(async () => {
+    if (saveTimerRef.current) {
+      await new Promise((resolve) => setTimeout(resolve, 180));
+    }
+    await saveChainRef.current;
+    if (!saveBlockedRef.current) await fetchAll();
+  }, [fetchAll]);
 
   const handleCreateProject = useCallback(
     (input: { title: string; clientName?: string; location?: string }) => {
@@ -429,7 +434,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       handleCreateProject,
       handleDeleteBoard,
       handleLogout,
-      refreshWorkspace: fetchAll,
+      refreshWorkspace,
       confirm,
       notifications,
       notifyUsers,
@@ -448,7 +453,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       handleCreateProject,
       handleDeleteBoard,
       handleLogout,
-      fetchAll,
+      refreshWorkspace,
       confirm,
       notifications,
       notifyUsers,
@@ -489,6 +494,24 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   return (
     <WorkspaceContext.Provider value={value}>
       <div className="flex h-screen w-screen overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
+        {saveError && (
+          <div role="alert" className="fixed bottom-4 right-4 z-[100] max-w-sm rounded-lg border border-red-300 bg-white p-4 text-sm text-red-800 shadow-xl dark:bg-[#2b2020] dark:text-red-200">
+            <p>{saveError}</p>
+            {saveBlocked && (
+              <button type="button" className="mt-2 font-semibold underline" onClick={async () => {
+                const ok = await confirm({
+                  title: "Tải dữ liệu mới?",
+                  description: "Các thay đổi chưa lưu trên màn hình này sẽ bị bỏ. Hãy sao chép nội dung cần giữ trước khi tiếp tục.",
+                  confirmText: "Tải dữ liệu mới",
+                  variant: "danger",
+                });
+                if (ok) void fetchAll();
+              }}>
+                Tải dữ liệu mới
+              </button>
+            )}
+          </div>
+        )}
         <Sidebar
           boards={boards}
           activeBoardId={activeBoardId}
@@ -504,8 +527,8 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               router.push(`/?board=${boardId}`);
             }
           }}
-          onCreateProject={handleCreateProject}
-          onDeleteBoard={handleDeleteBoard}
+          onCreateProject={currentUser.role === "admin" ? handleCreateProject : undefined}
+          onDeleteBoard={currentUser.role === "admin" ? handleDeleteBoard : undefined}
           onLogout={handleLogout}
           notifications={notifications}
           onMarkNotificationRead={(id) => void markNotificationRead(id)}

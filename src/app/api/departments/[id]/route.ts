@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import { deleteDepartmentInDb, updateDepartmentInDb } from "@/lib/db";
 import { TagColor } from "@/types/board";
+import { requireUser } from "@/lib/apiAuth";
 
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const auth = await requireUser(true);
+    if (auth.error) return auth.error;
     const { id } = await context.params;
     const body = (await request.json()) as {
       name?: string;
@@ -35,6 +38,8 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const auth = await requireUser(true);
+    if (auth.error) return auth.error;
     const { id } = await context.params;
     await deleteDepartmentInDb(id);
     return NextResponse.json({ ok: true });

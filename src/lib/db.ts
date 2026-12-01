@@ -11,6 +11,7 @@ import {
   UserRole,
 } from "@/types/board";
 import { hashPassword, verifyPassword } from "@/lib/auth";
+import { isTaskVisibleToUser } from "@/lib/taskMetrics";
 
 declare global {
   var __pgPool: Pool | undefined;
@@ -99,6 +100,10 @@ async function createTables(client: PoolClient) {
 
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS department_id TEXT;
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS history JSONB NOT NULL DEFAULT '[]'::jsonb;
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS created_by TEXT;
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS created_by_id TEXT;
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS final_document_id TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_code TEXT;
     ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS users_employee_code_uidx
@@ -136,6 +141,13 @@ async function createTables(client: PoolClient) {
     );
     CREATE INDEX IF NOT EXISTS notifications_recipient_idx
       ON notifications (recipient_name, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS workspace_meta (
+      id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+      revision BIGINT NOT NULL DEFAULT 0
+    );
+    INSERT INTO workspace_meta (id, revision) VALUES (TRUE, 0)
+      ON CONFLICT (id) DO NOTHING;
   `);
 }
 
@@ -143,11 +155,16 @@ export async function loadWorkspaceFromDb(): Promise<{
   departments: Department[];
   boards: Board[];
   users: StaffUser[];
+  revision: number;
 }> {
   const pool = getPool();
   const client = await pool.connect();
   try {
     await createTables(client);
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const revisionRow = await client.query<{ revision: string }>(
+      "SELECT revision::text AS revision FROM workspace_meta WHERE id = TRUE"
+    );
 
     const deptRows = await client.query<{
       id: string;
@@ -209,11 +226,16 @@ export async function loadWorkspaceFromDb(): Promise<{
       documents: Task["documents"];
       subtasks: Task["subtasks"];
       history: Task["history"];
+      created_by: string | null;
+      created_by_id: string | null;
+      completed_at: Date | string | null;
+      final_document_id: string | null;
       created_at: Date | string;
     }>(
       `SELECT id, board_id, column_id, department_id, step_id, sponsor, handoffs,
               title, description, priority, tags, due_date, assignee,
-              folder_name, documents, subtasks, history, created_at
+              folder_name, documents, subtasks, history, created_by, created_by_id,
+              completed_at, final_document_id, created_at
        FROM tasks
        ORDER BY sort_order ASC`
     );
@@ -238,6 +260,12 @@ export async function loadWorkspaceFromDb(): Promise<{
         documents: r.documents ?? [],
         subtasks: r.subtasks ?? [],
         history: r.history ?? [],
+        createdBy: r.created_by ?? undefined,
+        createdById: r.created_by_id ?? undefined,
+        completedAt: r.completed_at
+          ? r.completed_at instanceof Date ? r.completed_at.toISOString() : String(r.completed_at)
+          : undefined,
+        finalDocumentId: r.final_document_id ?? undefined,
         createdAt:
           r.created_at instanceof Date
             ? r.created_at.toISOString()
@@ -265,7 +293,9 @@ export async function loadWorkspaceFromDb(): Promise<{
       };
     });
 
+    await client.query("COMMIT");
     return {
+      revision: Number(revisionRow.rows[0]?.revision ?? 0),
       departments: deptRows.rows,
       boards,
       users: userRows.rows.map((u) => ({
@@ -283,6 +313,9 @@ export async function loadWorkspaceFromDb(): Promise<{
             : String(u.created_at),
       })),
     };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
   } finally {
     client.release();
   }
@@ -612,6 +645,7 @@ export async function createDepartmentInDb(input: {
   const client = await pool.connect();
   try {
     await createTables(client);
+    await client.query("BEGIN");
     const maxRes = await client.query<{ max_order: number | null }>(
       "SELECT MAX(sort_order) AS max_order FROM departments"
     );
@@ -628,7 +662,12 @@ export async function createDepartmentInDb(input: {
        RETURNING id, name, icon, color`,
       [id, input.name.trim(), input.icon || "🏢", input.color || "blue", nextOrder]
     );
+    await client.query("UPDATE workspace_meta SET revision = revision + 1 WHERE id = TRUE");
+    await client.query("COMMIT");
     return res.rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
   } finally {
     client.release();
   }
@@ -659,6 +698,7 @@ export async function updateDepartmentInDb(
     }
     if (fields.length === 0) return null;
     values.push(id);
+    await client.query("BEGIN");
     const res = await client.query<{
       id: string;
       name: string;
@@ -669,7 +709,14 @@ export async function updateDepartmentInDb(
        RETURNING id, name, icon, color`,
       values
     );
+    if (res.rows.length > 0) {
+      await client.query("UPDATE workspace_meta SET revision = revision + 1 WHERE id = TRUE");
+    }
+    await client.query("COMMIT");
     return res.rows[0] ?? null;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
   } finally {
     client.release();
   }
@@ -695,6 +742,7 @@ export async function deleteDepartmentInDb(id: string): Promise<void> {
       [fallbackId, id]
     );
     await client.query("DELETE FROM departments WHERE id = $1", [id]);
+    await client.query("UPDATE workspace_meta SET revision = revision + 1 WHERE id = TRUE");
     await client.query("COMMIT");
   } catch (err) {
     await client.query("ROLLBACK");
@@ -704,18 +752,90 @@ export async function deleteDepartmentInDb(id: string): Promise<void> {
   }
 }
 
+export class WorkspaceConflictError extends Error {}
+export class WorkspacePermissionError extends Error {}
+
+function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record).filter((key) => record[key] !== undefined).sort()
+      .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+function boardMetadata(board: Board): unknown {
+  return {
+    id: board.id, departmentId: board.departmentId, icon: board.icon,
+    title: board.title, description: board.description,
+    clientName: board.clientName, location: board.location,
+    projectStatus: board.projectStatus, projectLead: board.projectLead,
+    columns: board.columns, timelineSteps: board.timelineSteps,
+  };
+}
+
 export async function saveWorkspaceToDb(
   departments: Department[],
-  boards: Board[]
-): Promise<void> {
+  boards: Board[],
+  options: { expectedRevision?: number; actor?: StaffUser; resetDepartments?: boolean } = {}
+): Promise<number> {
+  const current = await loadWorkspaceFromDb();
+  if (options.actor?.role === "member") {
+    if (stableStringify(current.boards.map(boardMetadata)) !==
+        stableStringify(boards.map(boardMetadata))) {
+      throw new WorkspacePermissionError("Thành viên không thể sửa công trình hoặc cột.");
+    }
+    for (const oldBoard of current.boards) {
+      const nextBoard = boards.find((board) => board.id === oldBoard.id)!;
+      const hiddenIds = new Set(oldBoard.tasks
+        .filter((task) => !isTaskVisibleToUser(task, options.actor!))
+        .map((task) => task.id));
+      if (nextBoard.tasks.some((task) => hiddenIds.has(task.id))) {
+        throw new WorkspacePermissionError("Không thể sửa công việc ngoài phạm vi được giao.");
+      }
+    }
+  }
+  const previousTasks = new Map(current.boards.flatMap((board) =>
+    board.tasks.map((task) => [task.id, task] as const)
+  ));
+  const safeBoards = boards.map((board) => {
+    const oldBoard = current.boards.find((item) => item.id === board.id);
+    const submitted = board.tasks.map((task) => {
+      const previous = previousTasks.get(task.id);
+      return {
+        ...task,
+        createdBy: previous ? previous.createdBy : options.actor?.name ?? task.createdBy,
+        createdById: previous ? previous.createdById : options.actor?.id ?? task.createdById,
+      };
+    });
+    if (options.actor?.role !== "member" || !oldBoard) {
+      return { ...board, tasks: submitted };
+    }
+    const visible = [...submitted];
+    const currentIds = new Set(oldBoard.tasks.map((task) => task.id));
+    const merged = oldBoard.tasks.flatMap((task) => {
+      if (!isTaskVisibleToUser(task, options.actor!)) return [task];
+      const index = visible.findIndex((item) => item.id === task.id);
+      return index < 0 ? [] : [visible.splice(index, 1)[0]];
+    });
+    return { ...board, tasks: [...merged, ...visible.filter((task) => !currentIds.has(task.id))] };
+  });
   const pool = getPool();
   const client = await pool.connect();
   try {
     await createTables(client);
     await client.query("BEGIN");
+    const version = await client.query<{ revision: string }>(
+      "SELECT revision::text AS revision FROM workspace_meta WHERE id = TRUE FOR UPDATE"
+    );
+    if (options.expectedRevision !== undefined &&
+        Number(version.rows[0]?.revision ?? 0) !== options.expectedRevision) {
+      throw new WorkspaceConflictError("Workspace đã thay đổi ở phiên khác.");
+    }
 
-    // Upsert departments without deleting existing ones so users.department_id is preserved
-    for (let i = 0; i < departments.length; i++) {
+    // Only the administrator's reset operation writes departments here.
+    for (let i = 0; options.resetDepartments && i < departments.length; i++) {
       const d = departments[i];
       await client.query(
         `INSERT INTO departments (id, name, icon, color, sort_order)
@@ -729,7 +849,7 @@ export async function saveWorkspaceToDb(
       );
     }
 
-    const boardIds = boards.map((b) => b.id);
+    const boardIds = safeBoards.map((b) => b.id);
     if (boardIds.length > 0) {
       await client.query(
         "DELETE FROM boards WHERE NOT (id = ANY($1::text[]))",
@@ -741,8 +861,8 @@ export async function saveWorkspaceToDb(
 
     await client.query("DELETE FROM tasks");
 
-    for (let i = 0; i < boards.length; i++) {
-      const b = boards[i];
+    for (let i = 0; i < safeBoards.length; i++) {
+      const b = safeBoards[i];
       await client.query(
         `INSERT INTO boards (
           id, department_id, icon, title, description,
@@ -784,11 +904,13 @@ export async function saveWorkspaceToDb(
           `INSERT INTO tasks (
             id, board_id, column_id, department_id, step_id, sponsor, handoffs,
             title, description, priority, tags, due_date, assignee,
-            folder_name, documents, subtasks, history, sort_order, created_at
+            folder_name, documents, subtasks, history, sort_order, created_at,
+            created_by, created_by_id, completed_at, final_document_id
           ) VALUES (
             $1, $2, $3, $4, $5, $6, $7::jsonb,
             $8, $9, $10, $11::jsonb, $12, $13,
-            $14, $15::jsonb, $16::jsonb, $17::jsonb, $18, $19
+            $14, $15::jsonb, $16::jsonb, $17::jsonb, $18, $19,
+            $20, $21, $22, $23
           )`,
           [
             t.id,
@@ -810,12 +932,20 @@ export async function saveWorkspaceToDb(
             JSON.stringify(t.history ?? []),
             j,
             t.createdAt || new Date().toISOString(),
+            t.createdBy ?? null,
+            t.createdById ?? null,
+            t.completedAt ?? null,
+            t.finalDocumentId ?? null,
           ]
         );
       }
     }
 
+    const nextVersion = await client.query<{ revision: string }>(
+      "UPDATE workspace_meta SET revision = revision + 1 WHERE id = TRUE RETURNING revision::text AS revision"
+    );
     await client.query("COMMIT");
+    return Number(nextVersion.rows[0].revision);
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;
@@ -828,7 +958,7 @@ export async function resetWorkspaceInDb(): Promise<{
   departments: Department[];
   boards: Board[];
 }> {
-  await saveWorkspaceToDb(INITIAL_DEPARTMENTS, INITIAL_BOARDS);
+  await saveWorkspaceToDb(INITIAL_DEPARTMENTS, INITIAL_BOARDS, { resetDepartments: true });
   return {
     departments: INITIAL_DEPARTMENTS,
     boards: INITIAL_BOARDS,

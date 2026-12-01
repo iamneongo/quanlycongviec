@@ -33,6 +33,7 @@ export default function StaffPage() {
     setUsers,
     departments,
     setDepartments,
+    refreshWorkspace,
     currentUser,
     setCurrentUser,
     sidebarCollapsed,
@@ -85,6 +86,7 @@ export default function StaffPage() {
         return null;
       }
       setDepartments((prev) => [...prev, data.department!]);
+      await refreshWorkspace();
       return data.department;
     } catch {
       setError("Lỗi kết nối máy chủ.");

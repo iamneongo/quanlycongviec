@@ -4,7 +4,14 @@ import { cookies } from "next/headers";
 export const SESSION_COOKIE_NAME = "taskflow_session";
 
 function getSessionSecret(): string {
-  return process.env.SESSION_SECRET || process.env.DATABASE_URL || "taskflow-local-secret-key";
+  if (!process.env.SESSION_SECRET) {
+    throw new Error("SESSION_SECRET must be configured independently of DATABASE_URL.");
+  }
+  return process.env.SESSION_SECRET;
+}
+
+export function assertSessionSecretConfigured(): void {
+  getSessionSecret();
 }
 
 export function hashPassword(password: string): string {

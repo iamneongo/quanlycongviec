@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { createUserInDb, listUsersFromDb } from "@/lib/db";
 import { UserRole } from "@/types/board";
+import { requireUser } from "@/lib/apiAuth";
 
 export async function GET() {
   try {
+    const auth = await requireUser();
+    if (auth.error) return auth.error;
     const users = await listUsersFromDb();
     return NextResponse.json({ users });
   } catch (err) {
@@ -17,6 +20,8 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const auth = await requireUser(true);
+    if (auth.error) return auth.error;
     const body = (await request.json()) as {
       employeeCode?: string;
       name?: string;

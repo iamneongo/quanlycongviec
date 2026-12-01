@@ -20,19 +20,20 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 ## 2. Database Tables (`src/lib/db.ts`)
 1. `departments`: `id`, `name`, `icon`, `color`, `sort_order`.
 2. `users`: `id`, `employee_code` (unique case-insensitive index), `name`, `email` (nullable, unique), `password_hash` (`scryptSync` salt:hash), `role` (`'admin' | 'member'`), `department_id`, `title`, `active`, `created_at`.
-3. `boards`: `id`, `department_id`, `icon`, `title`, `description`, `client_name`, `location`, `project_status` (`'design' | 'construction' | 'handover' | 'done'`), `project_lead`, `columns` (JSONB), `timeline_steps` (JSONB), `sort_order`.
-4. `tasks`: `id`, `board_id`, `column_id`, `department_id`, `step_id`, `sponsor`, `handoffs` (JSONB `HandoffEntry[]`), `title`, `description`, `priority`, `tags` (JSONB), `due_date`, `assignee`, `folder_name`, `documents` (JSONB), `subtasks` (JSONB), `history` (JSONB `TaskHistoryEntry[]`), `sort_order`, `created_at`.
-5. `notifications`: `id`, `user_id`, `type`, `title`, `message`, `board_id`, `task_id`, `actor_name`, `is_read`, `created_at`.
+3. `boards`: `id`, `department_id`, `icon`, `title`, `description`, `client_name`, `location`, `project_status`, `project_lead`, `columns` (JSONB), `timeline_steps` (JSONB), `sort_order`.
+4. `tasks`: `id`, `board_id`, `column_id`, `department_id`, `step_id`, `sponsor`, `handoffs` (JSONB `HandoffEntry[]`), `title`, `description`, `priority`, `tags` (JSONB), `due_date`, `assignee`, `folder_name`, `documents` (JSONB), `subtasks` (JSONB), `history` (JSONB `TaskHistoryEntry[]`), `created_by`, `created_by_id`, `completed_at`, `final_document_id`, `sort_order`, `created_at`.
+5. `notifications`: `id`, `recipient_user_id`, `recipient_name`, `type`, `title`, `message`, `board_id`, `task_id`, `actor_name`, `is_read`, `created_at`.
+6. `workspace_meta`: one row containing the current workspace `revision` for optimistic concurrency.
 
 ## 3. Auth & Session Flow (`src/lib/auth.ts`)
-- Cookie `taskflow_session` signed with HMAC-SHA256 using `SESSION_SECRET || DATABASE_URL || "taskflow-local-secret-key"`.
+- Cookie `taskflow_session` signed with HMAC-SHA256 using required `SESSION_SECRET` only.
 - Users log in via `/login` (`POST /api/auth/login`) using `employeeCode` or `email` + `password`.
 - First-time setup uses `POST /api/auth/setup`.
 - `getSessionUserId()` uses `await cookies()` (Next.js 16 async cookies API). Note: `/api/auth/me` is dynamic (`ƒ`) and logs a harmless prerender notice during `next build` if statically analyzed, which is expected.
 
 ## 4. Client State & API Synchronization (`src/components/WorkspaceProvider.tsx`)
 - `WorkspaceProvider` loads authenticated user, departments, users, boards/tasks, and notifications on mount.
-- Workspace mutations (`boards` / `tasks`) persist to `PUT /api/workspace`, which diffs/upserts boards & tasks in PostgreSQL and triggers server-side notifications when assignments, handoffs, accepts, documents, or completions change.
+- Workspace mutations (`boards` / `tasks`) persist to `PUT /api/workspace` with a `revision` from the last GET. The server rejects stale saves with `409` and filters/authorizes member task access. Department mutations are separate API calls and increment the revision.
 - **Important**: When editing users (`PATCH /api/users/[id]`), password updates send `password` (server hashes it when non-empty).
 
 ## 5. Core Domain Rules & Conventions

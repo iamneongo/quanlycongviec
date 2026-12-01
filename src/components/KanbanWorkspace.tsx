@@ -97,6 +97,7 @@ export function KanbanWorkspace() {
     () => boards.find((b) => b.id === activeBoardId) ?? boards[0],
     [boards, activeBoardId]
   );
+  const canManageBoard = currentUser?.role === "admin";
 
   const activeDepartment = useMemo(
     () =>
@@ -767,6 +768,7 @@ export function KanbanWorkspace() {
               <input
                 type="text"
                 value={activeBoard.title}
+                readOnly={!canManageBoard}
                 onChange={(e) =>
                   updateActiveBoard((b) => ({ ...b, title: e.target.value }))
                 }
@@ -775,6 +777,7 @@ export function KanbanWorkspace() {
               <input
                 type="text"
                 value={activeBoard.description}
+                readOnly={!canManageBoard}
                 onChange={(e) =>
                   updateActiveBoard((b) => ({
                     ...b,
@@ -981,6 +984,7 @@ export function KanbanWorkspace() {
                         column={column}
                         tasks={colTasks}
                         isFirstColumn={colIdx === 0}
+                        canManageColumn={canManageBoard}
                         onTaskClick={(task) => setSelectedTaskId(task.id)}
                         onQuickAddTask={handleQuickAddTask}
                         onRenameColumn={handleRenameColumn}
@@ -992,7 +996,7 @@ export function KanbanWorkspace() {
                 </SortableContext>
 
                 {/* Add New Column */}
-                <div className="w-[272px] shrink-0">
+                {canManageBoard && <div className="w-[272px] shrink-0">
                   {isAddingColumn ? (
                     <form
                       onSubmit={handleAddColumn}
@@ -1040,7 +1044,7 @@ export function KanbanWorkspace() {
                       Thêm cột mới
                     </button>
                   )}
-                </div>
+                </div>}
               </div>
 
               <DragOverlay dropAnimation={{ duration: 180, easing: "ease-out" }}>

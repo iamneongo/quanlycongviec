@@ -105,9 +105,13 @@ src/
 Tạo file `.env.local` ở thư mục gốc:
 ```env
 DATABASE_URL="postgresql://<user>:<password>@<host>/<db>?sslmode=require"
-# Tùy chọn: SESSION_SECRET="chuoi-bi-mat-ky-cookie"
+SESSION_SECRET="chuoi-ngau-nhien-doc-lap-voi-database-url"
 ```
 > Bảng dữ liệu (`departments`, `users`, `boards`, `tasks`, `notifications`) được tự động khởi tạo và migrate khi server kết nối DB lần đầu trong `src/lib/db.ts`.
+
+`SESSION_SECRET` là bắt buộc. Dùng chuỗi bí mật đủ dài, khác mật khẩu và URL database. Khi đổi secret, các phiên đăng nhập cũ sẽ hết hiệu lực.
+
+`PUT /api/workspace` yêu cầu `revision` từ `GET /api/workspace`. Nếu dữ liệu đã được người khác sửa, API trả `409` để tránh ghi đè; giao diện yêu cầu tải dữ liệu mới. Thành viên chỉ nhận và sửa các công việc thuộc phạm vi của mình. Quản trị viên quản lý công trình, cột, phòng ban và tài khoản.
 
 ### Lệnh chạy & kiểm tra
 ```bash

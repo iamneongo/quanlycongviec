@@ -18,6 +18,7 @@ interface BoardColumnProps {
   onChangeColumnColor: (columnId: string, color: ColumnColor) => void;
   onDeleteColumn: (columnId: string) => void;
   isOverlay?: boolean;
+  canManageColumn?: boolean;
 }
 
 const COLOR_OPTIONS: { value: ColumnColor; label: string }[] = [
@@ -39,6 +40,7 @@ export function BoardColumn({
   onChangeColumnColor,
   onDeleteColumn,
   isOverlay = false,
+  canManageColumn = true,
 }: BoardColumnProps) {
   const [isAdding, setIsAdding] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState("");
@@ -63,7 +65,7 @@ export function BoardColumn({
       type: "Column",
       column,
     },
-    disabled: isOverlay,
+    disabled: isOverlay || !canManageColumn,
   });
 
   const style: React.CSSProperties = {
@@ -75,6 +77,7 @@ export function BoardColumn({
   const colorStyle = COLUMN_COLOR_STYLES[column.color];
 
   const startEditingTitle = () => {
+    if (!canManageColumn) return;
     setTitleDraft(column.title);
     setIsEditingTitle(true);
   };
@@ -147,8 +150,8 @@ export function BoardColumn({
     >
       {/* Column Header */}
       <div
-        {...(isOverlay ? {} : attributes)}
-        {...(isOverlay ? {} : listeners)}
+        {...(isOverlay || !canManageColumn ? {} : attributes)}
+        {...(isOverlay || !canManageColumn ? {} : listeners)}
         className="group/col relative flex items-center justify-between gap-2 rounded-lg px-1.5 py-1.5 cursor-grab active:cursor-grabbing"
       >
         <div className="flex items-center gap-2 min-w-0">
@@ -172,7 +175,7 @@ export function BoardColumn({
             <button
               type="button"
               onDoubleClick={startEditingTitle}
-              title="Nhấp đúp để đổi tên"
+              title={canManageColumn ? "Nhấp đúp để đổi tên" : undefined}
               className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[12.5px] font-medium ${colorStyle.badgeBg} ${colorStyle.badgeText}`}
             >
               <span className={`h-2 w-2 rounded-full ${colorStyle.dot}`} />
@@ -197,7 +200,7 @@ export function BoardColumn({
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
-          <div className="relative" ref={menuRef}>
+          {canManageColumn && <div className="relative" ref={menuRef}>
             <button
               type="button"
               onClick={(e) => {
@@ -266,7 +269,7 @@ export function BoardColumn({
                 </button>
               </div>
             )}
-          </div>
+          </div>}
         </div>
       </div>
 

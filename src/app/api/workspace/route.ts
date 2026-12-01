@@ -1,10 +1,28 @@
 import { NextResponse } from "next/server";
-import { loadWorkspaceFromDb, saveWorkspaceToDb } from "@/lib/db";
+import {
+  loadWorkspaceFromDb,
+  saveWorkspaceToDb,
+  WorkspaceConflictError,
+  WorkspacePermissionError,
+} from "@/lib/db";
 import { Board, Department } from "@/types/board";
+import { requireUser } from "@/lib/apiAuth";
+import { isTaskVisibleToUser } from "@/lib/taskMetrics";
 
 export async function GET() {
   try {
+    const auth = await requireUser();
+    if (auth.error) return auth.error;
     const data = await loadWorkspaceFromDb();
+    if (auth.user.role === "member") {
+      return NextResponse.json({
+        ...data,
+        boards: data.boards.map((board) => ({
+          ...board,
+          tasks: board.tasks.filter((task) => isTaskVisibleToUser(task, auth.user)),
+        })),
+      });
+    }
     return NextResponse.json(data);
   } catch (error) {
     console.error("GET /api/workspace error:", error);
@@ -17,19 +35,33 @@ export async function GET() {
 
 export async function PUT(request: Request) {
   try {
+    const auth = await requireUser();
+    if (auth.error) return auth.error;
     const body = (await request.json()) as {
       departments?: Department[];
       boards?: Board[];
+      revision?: number;
     };
-    if (!Array.isArray(body.departments) || !Array.isArray(body.boards)) {
+    if (!Array.isArray(body.departments) || !Array.isArray(body.boards) ||
+        !Number.isSafeInteger(body.revision) || (body.revision ?? -1) < 0 ||
+        body.boards.some((board) => !board || !Array.isArray(board.tasks))) {
       return NextResponse.json(
         { error: "Dữ liệu không hợp lệ." },
         { status: 400 }
       );
     }
-    await saveWorkspaceToDb(body.departments, body.boards);
-    return NextResponse.json({ ok: true });
+    const revision = await saveWorkspaceToDb(body.departments, body.boards, {
+      expectedRevision: body.revision,
+      actor: auth.user,
+    });
+    return NextResponse.json({ ok: true, revision });
   } catch (error) {
+    if (error instanceof WorkspaceConflictError) {
+      return NextResponse.json({ error: "Dữ liệu đã thay đổi ở phiên khác. Tải lại trước khi sửa tiếp." }, { status: 409 });
+    }
+    if (error instanceof WorkspacePermissionError) {
+      return NextResponse.json({ error: error.message }, { status: 403 });
+    }
     console.error("PUT /api/workspace error:", error);
     return NextResponse.json(
       { error: "Không thể lưu dữ liệu vào PostgreSQL." },

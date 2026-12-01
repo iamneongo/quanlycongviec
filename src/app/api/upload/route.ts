@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import fs from "fs/promises";
 import path from "path";
+import { requireUser } from "@/lib/apiAuth";
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024; // 15MB
 
@@ -14,6 +15,8 @@ function inferType(filename: string): "pdf" | "doc" | "sheet" | "file" {
 
 export async function POST(request: Request) {
   try {
+    const auth = await requireUser();
+    if (auth.error) return auth.error;
     const formData = await request.formData();
     const file = formData.get("file");
 

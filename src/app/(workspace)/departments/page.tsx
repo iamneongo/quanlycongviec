@@ -24,11 +24,14 @@ export default function DepartmentsPage() {
   const {
     departments,
     setDepartments,
+    currentUser,
+    refreshWorkspace,
     users,
     sidebarCollapsed,
     setSidebarCollapsed,
     confirm,
   } = useWorkspace();
+  const isAdmin = currentUser?.role === "admin";
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -67,6 +70,7 @@ export default function DepartmentsPage() {
         return;
       }
       setDepartments((prev) => [...prev, data.department!]);
+      await refreshWorkspace();
       setName("");
       setIcon("🏢");
       setShowCreateModal(false);
@@ -91,6 +95,7 @@ export default function DepartmentsPage() {
       setDepartments((prev) =>
         prev.map((d) => (d.id === dept.id ? data.department! : d))
       );
+      await refreshWorkspace();
     }
   };
 
@@ -116,6 +121,7 @@ export default function DepartmentsPage() {
       return;
     }
     setDepartments((prev) => prev.filter((d) => d.id !== deptId));
+    await refreshWorkspace();
   };
 
   return (
@@ -200,14 +206,14 @@ export default function DepartmentsPage() {
                 />
               </div>
 
-              <button
+              {isAdmin && <button
                 type="button"
                 onClick={openCreateModal}
                 className="inline-flex h-7 items-center gap-1 rounded-md bg-[#2383e2] px-2.5 text-[12.5px] font-medium text-white hover:bg-[#1b6ec2]"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Mới
-              </button>
+              </button>}
             </div>
           </div>
 
@@ -282,10 +288,11 @@ export default function DepartmentsPage() {
                             ) : (
                               <span
                                 onDoubleClick={() => {
+                                  if (!isAdmin) return;
                                   setEditingId(dept.id);
                                   setEditName(dept.name);
                                 }}
-                                title="Nhấp đúp để đổi tên"
+                                title={isAdmin ? "Nhấp đúp để đổi tên" : undefined}
                                 className="truncate font-medium text-[var(--foreground)]"
                               >
                                 {dept.name}
@@ -327,7 +334,7 @@ export default function DepartmentsPage() {
 
                         <td className="px-3 py-1.5 text-right">
                           <div className="flex items-center justify-end gap-1">
-                            {!isEditing && (
+                            {isAdmin && !isEditing && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -340,7 +347,7 @@ export default function DepartmentsPage() {
                                 <Pencil className="h-3.5 w-3.5" />
                               </button>
                             )}
-                            {departments.length > 1 && (
+                            {isAdmin && departments.length > 1 && (
                               <button
                                 type="button"
                                 onClick={() => handleDelete(dept.id)}
@@ -358,7 +365,7 @@ export default function DepartmentsPage() {
                 )}
 
                 {/* Notion "+ New" bottom row */}
-                <tr className="border-b border-[var(--notion-border)]">
+                {isAdmin && <tr className="border-b border-[var(--notion-border)]">
                   <td colSpan={3} className="p-0">
                     <button
                       type="button"
@@ -369,7 +376,7 @@ export default function DepartmentsPage() {
                       Thêm phòng ban mới
                     </button>
                   </td>
-                </tr>
+                </tr>}
               </tbody>
             </table>
           </div>
