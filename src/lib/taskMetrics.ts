@@ -95,6 +95,24 @@ export function isTaskDone(task: Task, board?: Board): boolean {
   return task.columnId === lastCol.id;
 }
 
+export function getTaskCompletedAt(task: Task, board: Board): string | undefined {
+  if (task.completedAt) return task.completedAt;
+  const lastColumn = board.columns[board.columns.length - 1];
+  if (!lastColumn || task.columnId !== lastColumn.id) return undefined;
+
+  // Older saves did not persist completedAt. Recover the most recent completion
+  // or move into the final column from the task's activity history.
+  const completion = (task.history ?? [])
+    .filter((entry) =>
+      (entry.action === "completed" ||
+        (entry.action === "status_changed" &&
+          entry.detail.includes(`→ "${lastColumn.title}"`))) &&
+      Number.isFinite(Date.parse(entry.createdAt))
+    )
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+  return completion?.createdAt;
+}
+
 export function getWeekDates(todayKey: string, offset: number): string[] {
   const date = new Date(`${todayKey}T00:00:00Z`);
   const monday =
@@ -205,6 +223,7 @@ export function buildWeeklyReport(
     for (const task of board.tasks) {
       const handoffs = task.handoffs ?? [];
       const done = isTaskDone(task, board);
+      const completedAt = getTaskCompletedAt(task, board);
       const cells = days.map(() => ({ accept: 0, held: false }));
       let touched = false;
 
@@ -261,6 +280,23 @@ export function buildWeeklyReport(
           }
           if (heldMs > 0 && begin < dayStart + DAY_MS && until > dayStart) {
             cells[i].held = true;
+          }
+        }
+      }
+
+      if (completedAt) {
+        const completedMs = Date.parse(completedAt);
+        if (within(completedMs) && (!personName || task.assignee === personName)) {
+          for (const bucket of [
+            getBucket(people, task.assignee || "—"),
+            getBucket(projects, board.title),
+          ]) {
+            if (!bucket.closed.has(task.id)) {
+              bucket.closed.add(task.id);
+              if (!task.dueDate || formatDateKeyVN(completedMs) <= task.dueDate) {
+                bucket.onTime += 1;
+              }
+            }
           }
         }
       }

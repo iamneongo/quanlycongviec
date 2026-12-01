@@ -16,6 +16,7 @@ import {
   formatDateKeyVN,
   getIsoWeekNumber,
   getTaskWeekCoverage,
+  getTaskCompletedAt,
   getWeekDates,
   isTaskVisibleToUser,
   ReportBucket,
@@ -212,8 +213,9 @@ export default function ReportsPage() {
             color: getJobColor(task.id),
           });
         }
-        if (task.completedAt) {
-          const doneMs = Date.parse(task.completedAt);
+        const completedAt = getTaskCompletedAt(task, board);
+        if (completedAt) {
+          const doneMs = Date.parse(completedAt);
           if (!Number.isNaN(doneMs)) {
             const doneKey = formatDateKeyVN(doneMs);
             if (
@@ -225,7 +227,7 @@ export default function ReportsPage() {
                 boardId: board.id,
                 title: task.title,
                 holder: task.assignee || "—",
-                completedAt: task.completedAt,
+                completedAt,
                 color: getJobColor(task.id),
               });
             }

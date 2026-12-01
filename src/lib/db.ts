@@ -11,7 +11,7 @@ import {
   UserRole,
 } from "@/types/board";
 import { hashPassword, verifyPassword } from "@/lib/auth";
-import { isTaskVisibleToUser } from "@/lib/taskMetrics";
+import { getTaskCompletedAt, isTaskVisibleToUser } from "@/lib/taskMetrics";
 
 declare global {
   var __pgPool: Pool | undefined;
@@ -278,7 +278,7 @@ export async function loadWorkspaceFromDb(): Promise<{
     const initialBoardMap = new Map(INITIAL_BOARDS.map((ib) => [ib.id, ib]));
     const boards: Board[] = boardRows.rows.map((b) => {
       const fallback = initialBoardMap.get(b.id);
-      return {
+      const board: Board = {
         id: b.id,
         departmentId: b.department_id,
         icon: b.icon,
@@ -291,6 +291,13 @@ export async function loadWorkspaceFromDb(): Promise<{
         columns: b.columns ?? [],
         timelineSteps: b.timeline_steps ?? [],
         tasks: tasksByBoard.get(b.id) ?? [],
+      };
+      return {
+        ...board,
+        tasks: board.tasks.map((task) => ({
+          ...task,
+          completedAt: getTaskCompletedAt(task, board),
+        })),
       };
     });
 
