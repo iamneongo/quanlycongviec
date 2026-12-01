@@ -22,9 +22,10 @@ function getPool(): Pool {
     throw new Error("DATABASE_URL is not configured in environment variables.");
   }
   if (!globalThis.__pgPool) {
+    const sslMode = new URL(process.env.DATABASE_URL).searchParams.get("sslmode");
     globalThis.__pgPool = new Pool({
       connectionString: process.env.DATABASE_URL,
-      ssl: { rejectUnauthorized: false },
+      ssl: sslMode === "require" ? { rejectUnauthorized: false } : false,
       max: 10,
     });
   }
