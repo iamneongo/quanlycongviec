@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowRight,
   ArrowRightLeft,
@@ -207,12 +208,38 @@ function DueDateEditor({
     return new Date(date.getFullYear(), date.getMonth(), 1);
   });
   const [saving, setSaving] = useState(false);
+  const dateButtonRef = useRef<HTMLButtonElement>(null);
+  const [calendarPosition, setCalendarPosition] = useState<{ top: number; left: number } | null>(null);
+
+  const positionCalendar = useCallback(() => {
+    const bounds = dateButtonRef.current?.getBoundingClientRect();
+    if (!bounds) return;
+    const width = Math.min(280, window.innerWidth - 16);
+    const height = 350;
+    const below = bounds.bottom + 8;
+    setCalendarPosition({
+      top: below + height <= window.innerHeight ? below : Math.max(8, bounds.top - height - 8),
+      left: Math.max(8, Math.min(bounds.left, window.innerWidth - width - 8)),
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!editing) return;
+    const updatePosition = () => positionCalendar();
+    window.addEventListener("scroll", updatePosition, true);
+    window.addEventListener("resize", updatePosition);
+    return () => {
+      window.removeEventListener("scroll", updatePosition, true);
+      window.removeEventListener("resize", updatePosition);
+    };
+  }, [editing, positionCalendar]);
 
   const startEditing = () => {
     if (disabled) return;
     setDraft(value ?? "");
     const date = value ? new Date(`${value}T00:00:00`) : new Date();
     setMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+    positionCalendar();
     setEditing(true);
   };
 
@@ -244,6 +271,7 @@ function DueDateEditor({
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-2">
         <button
+          ref={dateButtonRef}
           type="button"
           disabled={disabled || saving}
           onClick={() => { if (!editing) startEditing(); }}
@@ -262,8 +290,14 @@ function DueDateEditor({
           </>
         )}
       </div>
-      {editing && (
-        <div role="dialog" aria-label="Chọn hạn chót" className="mt-2 w-[280px] max-w-full rounded-lg border border-[var(--notion-border)] bg-[var(--notion-card)] p-3 shadow-lg">
+      {editing && calendarPosition && createPortal(
+        <div
+          role="dialog"
+          aria-label="Chọn hạn chót"
+          onClick={(event) => event.stopPropagation()}
+          style={{ top: calendarPosition.top, left: calendarPosition.left, width: "min(280px, calc(100vw - 16px))" }}
+          className="fixed z-[100] max-h-[calc(100vh-16px)] overflow-y-auto rounded-lg border border-[var(--notion-border)] bg-[var(--notion-card)] p-3 shadow-lg"
+        >
           <div className="mb-2 flex items-center justify-between">
             <button type="button" aria-label="Tháng trước" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} className="rounded p-1 hover:bg-[var(--notion-hover)]"><ChevronLeft className="h-4 w-4" /></button>
             <span className="text-[13px] font-semibold">Tháng {month.getMonth() + 1} năm {month.getFullYear()}</span>
@@ -291,7 +325,8 @@ function DueDateEditor({
             <button type="button" onClick={() => { setMonth(new Date(today.getFullYear(), today.getMonth(), 1)); setDraft(todayKey); }} className="text-[#2383e2] hover:underline">Hôm nay</button>
             <button type="button" onClick={() => setDraft("")} className="text-[var(--notion-muted)] hover:underline">Không đặt hạn</button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
