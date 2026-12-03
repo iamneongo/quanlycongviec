@@ -5,6 +5,8 @@ import {
   ArrowRight,
   ArrowRightLeft,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   CheckCircle2,
   CheckSquare,
   ExternalLink,
@@ -175,6 +177,122 @@ function UploadProgressView({ progress }: { progress: UploadProgress }) {
           style={{ width: `${progress.percent}%` }}
         />
       </div>
+    </div>
+  );
+}
+
+const WEEKDAYS_VI = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
+
+function dateKey(year: number, month: number, day: number): string {
+  return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function formatDateVi(value?: string): string {
+  return value ? value.split("-").reverse().join("/") : "Chưa đặt hạn";
+}
+
+function DueDateEditor({
+  value,
+  disabled,
+  onSave,
+}: {
+  value?: string;
+  disabled: boolean;
+  onSave: (nextDate?: string) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value ?? "");
+  const [month, setMonth] = useState(() => {
+    const date = value ? new Date(`${value}T00:00:00`) : new Date();
+    return new Date(date.getFullYear(), date.getMonth(), 1);
+  });
+  const [saving, setSaving] = useState(false);
+
+  const startEditing = () => {
+    if (disabled) return;
+    setDraft(value ?? "");
+    const date = value ? new Date(`${value}T00:00:00`) : new Date();
+    setMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+    setEditing(true);
+  };
+
+  const cancelEditing = () => {
+    setDraft(value ?? "");
+    setEditing(false);
+  };
+
+  const saveDate = async () => {
+    if (saving) return;
+    if (draft === (value ?? "")) {
+      setEditing(false);
+      return;
+    }
+    setSaving(true);
+    try {
+      if (await onSave(draft || undefined)) setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const firstWeekday = (new Date(month.getFullYear(), month.getMonth(), 1).getDay() + 6) % 7;
+  const dayCount = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const today = new Date();
+  const todayKey = dateKey(today.getFullYear(), today.getMonth(), today.getDate());
+
+  return (
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={disabled || saving}
+          onClick={() => { if (!editing) startEditing(); }}
+          title={disabled ? "Chỉ người tạo công việc được đổi hạn chót" : "Chọn hạn chót"}
+          aria-label={`Hạn chót: ${formatDateVi(editing ? draft : value)}. Mở lịch`}
+          aria-expanded={editing}
+          className="inline-flex min-w-[136px] items-center justify-between gap-2 rounded-md border border-[var(--notion-border)] bg-[var(--notion-card)] px-2.5 py-1 text-[12.5px] text-[var(--foreground)] hover:bg-[var(--notion-hover)] disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <span>{formatDateVi(editing ? draft : value)}</span>
+          <Calendar className="h-3.5 w-3.5 text-[var(--notion-muted)]" />
+        </button>
+        {editing && (
+          <>
+            <button type="button" disabled={saving} onClick={() => void saveDate()} className="rounded-md bg-[#2383e2] px-2.5 py-1 text-[12px] font-medium text-white hover:bg-[#1a70c9] disabled:opacity-60">Lưu</button>
+            <button type="button" disabled={saving} onClick={cancelEditing} className="rounded-md border border-[var(--notion-border)] px-2.5 py-1 text-[12px] hover:bg-[var(--notion-hover)] disabled:opacity-60">Hủy</button>
+          </>
+        )}
+      </div>
+      {editing && (
+        <div role="dialog" aria-label="Chọn hạn chót" className="mt-2 w-[280px] max-w-full rounded-lg border border-[var(--notion-border)] bg-[var(--notion-card)] p-3 shadow-lg">
+          <div className="mb-2 flex items-center justify-between">
+            <button type="button" aria-label="Tháng trước" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} className="rounded p-1 hover:bg-[var(--notion-hover)]"><ChevronLeft className="h-4 w-4" /></button>
+            <span className="text-[13px] font-semibold">Tháng {month.getMonth() + 1} năm {month.getFullYear()}</span>
+            <button type="button" aria-label="Tháng sau" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} className="rounded p-1 hover:bg-[var(--notion-hover)]"><ChevronRight className="h-4 w-4" /></button>
+          </div>
+          <div className="grid grid-cols-7 text-center text-[11px] text-[var(--notion-muted)]">
+            {WEEKDAYS_VI.map((day) => <span key={day} className="py-1">{day}</span>)}
+            {Array.from({ length: firstWeekday }, (_, index) => <span key={`blank-${index}`} />)}
+            {Array.from({ length: dayCount }, (_, index) => {
+              const day = index + 1;
+              const key = dateKey(month.getFullYear(), month.getMonth(), day);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-label={`${day} tháng ${month.getMonth() + 1} năm ${month.getFullYear()}`}
+                  aria-pressed={draft === key}
+                  onClick={() => setDraft(key)}
+                  className={`h-8 rounded-md text-[12px] hover:bg-[var(--notion-hover)] ${draft === key ? "bg-[#2383e2] font-semibold text-white hover:bg-[#1a70c9]" : key === todayKey ? "font-semibold text-[#2383e2]" : "text-[var(--foreground)]"}`}
+                >{day}</button>
+              );
+            })}
+          </div>
+          <div className="mt-2 flex justify-between border-t border-[var(--notion-border)] pt-2 text-[12px]">
+            <button type="button" onClick={() => { setMonth(new Date(today.getFullYear(), today.getMonth(), 1)); setDraft(todayKey); }} className="text-[#2383e2] hover:underline">Hôm nay</button>
+            <button type="button" onClick={() => setDraft("")} className="text-[var(--notion-muted)] hover:underline">Không đặt hạn</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -928,28 +1046,17 @@ export function TaskModal({
                 <Calendar className="h-3.5 w-3.5" />
                 <span>Hạn chót</span>
               </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="date"
-                  value={task.dueDate ?? ""}
+              <div>
+                <DueDateEditor
+                  value={task.dueDate}
                   disabled={!canEditProtectedFields}
-                  title={!canEditProtectedFields ? "Chỉ người tạo công việc được đổi hạn chót" : undefined}
-                  onChange={async (e) => {
-                    const nextDate = e.target.value || undefined;
-                    if (nextDate === task.dueDate) return;
-                    e.currentTarget.value = task.dueDate ?? "";
-                    const previousDate = task.dueDate
-                      ? task.dueDate.split("-").reverse().join("/")
-                      : "chưa đặt";
-                    const followingDate = nextDate
-                      ? nextDate.split("-").reverse().join("/")
-                      : "chưa đặt";
+                  onSave={async (nextDate) => {
                     const ok = await confirmProtectedChange({
                       title: "Đổi hạn chót?",
-                      description: `Đổi từ "${previousDate}" sang "${followingDate}"?`,
+                      description: `Đổi từ "${formatDateVi(task.dueDate)}" sang "${formatDateVi(nextDate)}"?`,
                       confirmText: "Xác nhận thay đổi",
                     });
-                    if (!ok) return;
+                    if (!ok) return false;
                     updateFieldWithHistory(
                       "dueDate",
                       nextDate,
@@ -958,8 +1065,8 @@ export function TaskModal({
                         ? `Đặt hạn chót ${nextDate.split("-").reverse().join("/")}`
                         : "Đã xóa hạn chót"
                     );
+                    return true;
                   }}
-                  className="rounded-md border border-[var(--notion-border)] bg-[var(--notion-card)] px-2.5 py-1 text-[12.5px] text-[var(--foreground)] outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 />
               </div>
             </div>
