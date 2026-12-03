@@ -14,6 +14,7 @@ interface BoardColumnProps {
   tasks: Task[];
   isFirstColumn?: boolean;
   onTaskClick: (task: Task) => void;
+  canDragTask?: (task: Task) => boolean;
   onQuickAddTask: (columnId: string, title: string, description: string) => void;
   onRenameColumn: (columnId: string, title: string) => void;
   onChangeColumnColor: (columnId: string, color: ColumnColor) => void;
@@ -36,6 +37,7 @@ export function BoardColumn({
   tasks,
   isFirstColumn = false,
   onTaskClick,
+  canDragTask,
   onQuickAddTask,
   onRenameColumn,
   onChangeColumnColor,
@@ -284,6 +286,7 @@ export function BoardColumn({
             <TaskCard
               key={task.id}
               task={task}
+              canDrag={canDragTask?.(task) ?? true}
               dataTour={isFirstColumn && idx === 0 ? "first-task-card" : undefined}
               onClick={onTaskClick}
             />

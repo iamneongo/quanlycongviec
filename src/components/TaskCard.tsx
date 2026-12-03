@@ -13,6 +13,7 @@ interface TaskCardProps {
   dataTour?: string;
   onClick?: (task: Task) => void;
   isOverlay?: boolean;
+  canDrag?: boolean;
 }
 
 function formatDueDate(dateStr?: string) {
@@ -38,6 +39,7 @@ export function TaskCard({
   dataTour,
   onClick,
   isOverlay = false,
+  canDrag = true,
 }: TaskCardProps) {
   const {
     attributes,
@@ -52,7 +54,7 @@ export function TaskCard({
       type: "Task",
       task,
     },
-    disabled: isOverlay,
+    disabled: isOverlay || !canDrag,
   });
 
   const style: React.CSSProperties = {
@@ -100,6 +102,7 @@ export function TaskCard({
     <div
       ref={isOverlay ? undefined : setNodeRef}
       data-tour={dataTour}
+      title={!canDrag ? "Chỉ người tạo công việc được kéo đổi trạng thái" : undefined}
       style={isOverlay ? undefined : style}
       {...(isOverlay ? {} : attributes)}
       {...(isOverlay ? {} : listeners)}
@@ -109,7 +112,7 @@ export function TaskCard({
         "bg-[var(--notion-card)] border-[var(--notion-border)]",
         isOverlay
           ? "cursor-grabbing rotate-[1.5deg] scale-[1.03] shadow-[0_14px_32px_rgba(15,15,15,0.16)] dark:shadow-[0_16px_36px_rgba(0,0,0,0.55)] ring-2 ring-[#2383e2]/40"
-          : "cursor-grab active:cursor-grabbing shadow-[0_1px_2px_rgba(15,15,15,0.05)] hover:shadow-[0_4px_12px_rgba(15,15,15,0.08)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] hover:border-[#2383e2]/35",
+          : `${canDrag ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} shadow-[0_1px_2px_rgba(15,15,15,0.05)] hover:shadow-[0_4px_12px_rgba(15,15,15,0.08)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] hover:border-[#2383e2]/35`,
       ].join(" ")}
     >
       {/* Top Meta: Chặng + Chờ nhận + Lần sửa + Urgency */}

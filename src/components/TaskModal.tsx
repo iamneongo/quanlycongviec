@@ -44,6 +44,7 @@ import { ConfirmOptions } from "@/components/ConfirmDialog";
 import CustomSelect from "@/components/CustomSelect";
 import FilePreviewModal from "@/components/FilePreviewModal";
 import TaskDescriptionEditor from "@/components/TaskDescriptionEditor";
+import { isTaskCreator } from "@/lib/taskPermissions";
 import {
   formatDuration,
   getStepDurations,
@@ -262,6 +263,7 @@ export function TaskModal({
   const activeUsers = users.filter((u) => u.active);
 
   const actorName = currentUserName || task.assignee || task.sponsor || "Thành viên";
+  const canEditProtectedFields = isTaskCreator(task, currentUser);
 
   const makeHistory = (
     action: TaskHistoryEntry["action"],
@@ -285,6 +287,11 @@ export function TaskModal({
       [key]: value,
       history: [...(task.history ?? []), makeHistory(action, detail)],
     });
+  };
+
+  const confirmProtectedChange = async (options: ConfirmOptions): Promise<boolean> => {
+    if (!canEditProtectedFields || !onRequestConfirm) return false;
+    return onRequestConfirm({ ...options, variant: "primary" });
   };
 
   const handleAddCustomTag = (e: React.FormEvent) => {
@@ -818,6 +825,11 @@ export function TaskModal({
           </div>
 
           {/* Notion-style Properties Grid */}
+          {!canEditProtectedFields && (
+            <p className="mt-5 text-[11.5px] text-[var(--notion-muted)]">
+              Chỉ người tạo công việc được sửa trạng thái, độ ưu tiên, hạn chót và người phụ trách.
+            </p>
+          )}
           <div className="mt-6 space-y-2.5 text-[13px]">
             {/* Status */}
             <div className="grid grid-cols-[130px_1fr] items-center gap-2">
@@ -827,23 +839,20 @@ export function TaskModal({
               </div>
               <CustomSelect
                 value={task.columnId}
+                disabled={!canEditProtectedFields}
+                title={!canEditProtectedFields ? "Chỉ người tạo công việc được đổi trạng thái" : undefined}
                 searchable
                 searchPlaceholder="Tìm trạng thái..."
                 onChange={async (nextColId) => {
                   if (nextColId === task.columnId) return;
                   const nextCol = columns.find((c) => c.id === nextColId);
                   const prevCol = columns.find((c) => c.id === task.columnId);
-                  if (onRequestConfirm) {
-                    const ok = await onRequestConfirm({
-                      title: "Đổi trạng thái công việc?",
-                      description: `Chuyển công việc sang cột "${
-                        nextCol?.title ?? ""
-                      }"?`,
-                      confirmText: "Chuyển trạng thái",
-                      variant: "primary",
-                    });
-                    if (!ok) return;
-                  }
+                  const ok = await confirmProtectedChange({
+                    title: "Đổi trạng thái công việc?",
+                    description: `Chuyển từ "${prevCol?.title ?? ""}" sang "${nextCol?.title ?? ""}"?`,
+                    confirmText: "Xác nhận thay đổi",
+                  });
+                  if (!ok) return;
                   onUpdate({
                     ...task,
                     columnId: nextColId,
@@ -881,17 +890,25 @@ export function TaskModal({
                     <button
                       key={p}
                       type="button"
-                      onClick={() => {
-                        if (task.priority !== p) {
-                          updateFieldWithHistory(
-                            "priority",
-                            p,
-                            "updated",
-                            `Đổi độ ưu tiên → "${meta.label}"`
-                          );
-                        }
+                      disabled={!canEditProtectedFields}
+                      title={!canEditProtectedFields ? "Chỉ người tạo công việc được đổi độ ưu tiên" : undefined}
+                      onClick={async () => {
+                        if (task.priority === p) return;
+                        const currentPriority = PRIORITY_META[task.priority]?.label ?? task.priority;
+                        const ok = await confirmProtectedChange({
+                          title: "Đổi độ ưu tiên?",
+                          description: `Đổi từ "${currentPriority}" sang "${meta.label}"?`,
+                          confirmText: "Xác nhận thay đổi",
+                        });
+                        if (!ok) return;
+                        updateFieldWithHistory(
+                          "priority",
+                          p,
+                          "updated",
+                          `Đổi độ ưu tiên → "${meta.label}"`
+                        );
                       }}
-                      className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] font-medium transition-all ${
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] font-medium transition-all disabled:cursor-not-allowed disabled:opacity-60 ${
                         active
                           ? `${meta.className} ring-1 ring-current/30`
                           : "text-[var(--notion-muted)] hover:bg-[var(--notion-hover)]"
@@ -915,9 +932,24 @@ export function TaskModal({
                 <input
                   type="date"
                   value={task.dueDate ?? ""}
-                  onChange={(e) => {
+                  disabled={!canEditProtectedFields}
+                  title={!canEditProtectedFields ? "Chỉ người tạo công việc được đổi hạn chót" : undefined}
+                  onChange={async (e) => {
                     const nextDate = e.target.value || undefined;
                     if (nextDate === task.dueDate) return;
+                    e.currentTarget.value = task.dueDate ?? "";
+                    const previousDate = task.dueDate
+                      ? task.dueDate.split("-").reverse().join("/")
+                      : "chưa đặt";
+                    const followingDate = nextDate
+                      ? nextDate.split("-").reverse().join("/")
+                      : "chưa đặt";
+                    const ok = await confirmProtectedChange({
+                      title: "Đổi hạn chót?",
+                      description: `Đổi từ "${previousDate}" sang "${followingDate}"?`,
+                      confirmText: "Xác nhận thay đổi",
+                    });
+                    if (!ok) return;
                     updateFieldWithHistory(
                       "dueDate",
                       nextDate,
@@ -927,24 +959,8 @@ export function TaskModal({
                         : "Đã xóa hạn chót"
                     );
                   }}
-                  className="rounded-md border border-[var(--notion-border)] bg-[var(--notion-card)] px-2.5 py-1 text-[12.5px] text-[var(--foreground)] outline-none"
+                  className="rounded-md border border-[var(--notion-border)] bg-[var(--notion-card)] px-2.5 py-1 text-[12.5px] text-[var(--foreground)] outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 />
-                {task.dueDate && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateFieldWithHistory(
-                        "dueDate",
-                        undefined,
-                        "updated",
-                        "Đã xóa hạn chót"
-                      )
-                    }
-                    className="text-[11.5px] text-[var(--notion-muted)] hover:text-[var(--foreground)]"
-                  >
-                    Xóa ngày
-                  </button>
-                )}
               </div>
             </div>
 
@@ -956,6 +972,8 @@ export function TaskModal({
               </div>
               <CustomSelect
                 value={task.sponsor ?? ""}
+                disabled={!canEditProtectedFields}
+                title={!canEditProtectedFields ? "Chỉ người tạo công việc được đổi người chủ trì" : undefined}
                 searchable
                 searchPlaceholder="Tìm người chủ trì..."
                 placeholder={
@@ -964,9 +982,15 @@ export function TaskModal({
                     : "Chưa có nhân sự trong hệ thống"
                 }
                 emptyText="Chưa có nhân sự nào trong hệ thống"
-                onChange={(val) => {
+                onChange={async (val) => {
                   const nextSponsor = val || undefined;
                   if (nextSponsor === task.sponsor) return;
+                  const ok = await confirmProtectedChange({
+                    title: "Đổi người chủ trì?",
+                    description: `Đổi từ "${task.sponsor || "Chưa chọn"}" sang "${nextSponsor || "Chưa chọn"}"?`,
+                    confirmText: "Xác nhận thay đổi",
+                  });
+                  if (!ok) return;
                   updateFieldWithHistory(
                     "sponsor",
                     nextSponsor,
@@ -996,6 +1020,8 @@ export function TaskModal({
               </div>
               <CustomSelect
                 value={task.assignee ?? ""}
+                disabled={!canEditProtectedFields}
+                title={!canEditProtectedFields ? "Chỉ người tạo công việc được đổi người đang cầm việc" : undefined}
                 searchable
                 searchPlaceholder="Tìm người thực hiện..."
                 placeholder={
@@ -1004,9 +1030,15 @@ export function TaskModal({
                     : "Chưa có nhân sự trong hệ thống"
                 }
                 emptyText="Chưa có nhân sự nào trong hệ thống"
-                onChange={(val) => {
+                onChange={async (val) => {
                   const nextAssignee = val || undefined;
                   if (nextAssignee === task.assignee) return;
+                  const ok = await confirmProtectedChange({
+                    title: "Đổi người đang cầm việc?",
+                    description: `Đổi từ "${task.assignee || "Chưa gán"}" sang "${nextAssignee || "Chưa gán"}"?`,
+                    confirmText: "Xác nhận thay đổi",
+                  });
+                  if (!ok) return;
                   updateFieldWithHistory(
                     "assignee",
                     nextAssignee,

@@ -12,6 +12,7 @@ import {
 } from "@/types/board";
 import { hashPassword, verifyPassword } from "@/lib/auth";
 import { getTaskCompletedAt, isTaskVisibleToUser } from "@/lib/taskMetrics";
+import { forbiddenProtectedTaskField } from "@/lib/taskPermissions";
 
 declare global {
   var __pgPool: Pool | undefined;
@@ -811,6 +812,19 @@ export async function saveWorkspaceToDb(
     const oldBoard = current.boards.find((item) => item.id === board.id);
     const submitted = board.tasks.map((task) => {
       const previous = previousTasks.get(task.id);
+      if (previous && options.actor) {
+        const forbiddenField = forbiddenProtectedTaskField(
+          previous,
+          task,
+          options.actor,
+          oldBoard?.columns[oldBoard.columns.length - 1]?.id
+        );
+        if (forbiddenField) {
+          throw new WorkspacePermissionError(
+            `Chỉ người tạo công việc được sửa ${forbiddenField}.`
+          );
+        }
+      }
       return {
         ...task,
         createdBy: previous ? previous.createdBy : options.actor?.name ?? task.createdBy,

@@ -6,7 +6,6 @@ import CustomSelect from "@/components/CustomSelect";
 import {
   DndContext,
   DragEndEvent,
-  DragOverEvent,
   DragOverlay,
   DragStartEvent,
   KeyboardSensor,
@@ -56,6 +55,7 @@ import { TourGuide } from "@/components/TourGuide";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { isTaskVisibleToUser } from "@/lib/taskMetrics";
 import { taskDescriptionPlainText } from "@/lib/taskDescription";
+import { isTaskCreator } from "@/lib/taskPermissions";
 
 export function KanbanWorkspace() {
   const {
@@ -176,60 +176,7 @@ export function KanbanWorkspace() {
     }
   };
 
-  const handleDragOver = (event: DragOverEvent) => {
-    const { active, over } = event;
-    if (!over) return;
-
-    const activeId = String(active.id);
-    const overId = String(over.id);
-    if (activeId === overId) return;
-
-    const activeType = active.data.current?.type;
-    const overType = over.data.current?.type;
-
-    if (activeType !== "Task") return;
-
-    updateActiveBoard((board) => {
-      const activeIndex = board.tasks.findIndex((t) => t.id === activeId);
-      if (activeIndex === -1) return board;
-
-      const activeItem = board.tasks[activeIndex];
-
-      if (overType === "Task") {
-        const overIndex = board.tasks.findIndex((t) => t.id === overId);
-        if (overIndex === -1) return board;
-        const overItem = board.tasks[overIndex];
-
-        if (activeItem.columnId !== overItem.columnId) {
-          const updated = [...board.tasks];
-          updated[activeIndex] = { ...activeItem, columnId: overItem.columnId };
-          return {
-            ...board,
-            tasks: arrayMove(updated, activeIndex, overIndex),
-          };
-        }
-
-        return {
-          ...board,
-          tasks: arrayMove(board.tasks, activeIndex, overIndex),
-        };
-      }
-
-      if (overType === "Column") {
-        if (activeItem.columnId === overId) return board;
-        const updated = [...board.tasks];
-        updated[activeIndex] = { ...activeItem, columnId: overId };
-        return {
-          ...board,
-          tasks: arrayMove(updated, activeIndex, updated.length - 1),
-        };
-      }
-
-      return board;
-    });
-  };
-
-  const handleDragEnd = (event: DragEndEvent) => {
+  const handleDragEnd = async (event: DragEndEvent) => {
     const { active, over } = event;
     const prevTaskSnapshot = activeTask;
     setActiveTask(null);
@@ -242,64 +189,76 @@ export function KanbanWorkspace() {
     const activeType = active.data.current?.type;
 
     if (activeType === "Task" && prevTaskSnapshot) {
-      const currentTask = activeBoard?.tasks.find((t) => t.id === activeId);
-      if (currentTask && currentTask.columnId !== prevTaskSnapshot.columnId) {
-        const fromCol = activeBoard.columns.find(
-          (c) => c.id === prevTaskSnapshot.columnId
-        );
-        const toCol = activeBoard.columns.find(
-          (c) => c.id === currentTask.columnId
-        );
-        const actor = currentUser?.name || currentTask.assignee || "Thành viên";
-        const recipients = Array.from(
-          new Set(
-            [currentTask.assignee, currentTask.sponsor, currentTask.createdBy].filter(
-              (n): n is string => Boolean(n && n !== actor)
-            )
-          )
-        );
-        if (recipients.length > 0) {
-          void notifyUsers(
-            recipients.map((recipientName) => ({
-              recipientName,
-              type: "status_changed",
-              title: "Đổi trạng thái công việc",
-              message: `${actor} đã chuyển "${currentTask.title}" từ "${fromCol?.title ?? ""}" sang "${toCol?.title ?? ""}".`,
-              boardId: activeBoard.id,
-              taskId: currentTask.id,
-            }))
-          );
+      if (!activeBoard || !isTaskCreator(prevTaskSnapshot, currentUser)) return;
+      const overType = over.data.current?.type;
+      const targetColumnId = overType === "Task"
+        ? (over.data.current?.task as Task | undefined)?.columnId
+        : overType === "Column" ? overId : undefined;
+      if (!targetColumnId) return;
+      if (targetColumnId === prevTaskSnapshot.columnId) {
+        if (overType === "Task" && activeId !== overId) {
+          updateActiveBoard((board) => {
+            const oldIndex = board.tasks.findIndex((task) => task.id === activeId);
+            const newIndex = board.tasks.findIndex((task) => task.id === overId);
+            return oldIndex < 0 || newIndex < 0
+              ? board
+              : { ...board, tasks: arrayMove(board.tasks, oldIndex, newIndex) };
+          });
         }
+        return;
       }
+
+      const fromCol = activeBoard.columns.find((col) => col.id === prevTaskSnapshot.columnId);
+      const toCol = activeBoard.columns.find((col) => col.id === targetColumnId);
+      if (!toCol) return;
+      const ok = await confirm({
+        title: "Đổi trạng thái công việc?",
+        description: `Chuyển "${prevTaskSnapshot.title}" từ "${fromCol?.title ?? ""}" sang "${toCol.title}"?`,
+        confirmText: "Xác nhận thay đổi",
+        variant: "primary",
+      });
+      if (!ok) return;
+
+      const actor = currentUser?.name || "Thành viên";
       updateActiveBoard((board) => {
-        const currentTask = board.tasks.find((t) => t.id === activeId);
-        if (!currentTask || currentTask.columnId === prevTaskSnapshot.columnId) {
-          return board;
-        }
-        const fromCol = board.columns.find(
-          (c) => c.id === prevTaskSnapshot.columnId
-        );
-        const toCol = board.columns.find((c) => c.id === currentTask.columnId);
-        const actor =
-          currentUser?.name || currentTask.assignee || "Thành viên";
+        const activeIndex = board.tasks.findIndex((task) => task.id === activeId);
+        if (activeIndex < 0) return board;
+        const currentTask = board.tasks[activeIndex];
+        const currentHandoff = (currentTask.handoffs ?? []).find((h) => !h.completedAt);
         const entry = {
           id: `hist-${Date.now()}`,
           action: "status_changed" as const,
           actor,
-          detail: `Kéo chuyển trạng thái từ "${fromCol?.title ?? ""}" → "${
-            toCol?.title ?? ""
-          }"`,
+          detail: `Kéo chuyển trạng thái từ "${fromCol?.title ?? ""}" → "${toCol.title}"`,
+          stepCode: currentHandoff?.stepCode ?? "Khởi tạo",
           createdAt: new Date().toISOString(),
         };
-        return {
-          ...board,
-          tasks: board.tasks.map((t) =>
-            t.id === activeId
-              ? { ...t, history: [...(t.history ?? []), entry] }
-              : t
-          ),
+        const updated = [...board.tasks];
+        updated[activeIndex] = {
+          ...currentTask,
+          columnId: targetColumnId,
+          history: [...(currentTask.history ?? []), entry],
         };
+        const targetIndex = overType === "Task"
+          ? updated.findIndex((task) => task.id === overId)
+          : updated.length - 1;
+        return { ...board, tasks: arrayMove(updated, activeIndex, Math.max(0, targetIndex)) };
       });
+
+      const recipients = Array.from(new Set(
+        [prevTaskSnapshot.assignee, prevTaskSnapshot.sponsor, prevTaskSnapshot.createdBy]
+          .filter((name): name is string => Boolean(name && name !== actor))
+      ));
+      if (recipients.length > 0) {
+        void notifyUsers(recipients.map((recipientName) => ({
+          recipientName,
+          type: "status_changed",
+          title: "Đổi trạng thái công việc",
+          message: `${actor} đã chuyển "${prevTaskSnapshot.title}" từ "${fromCol?.title ?? ""}" sang "${toCol.title}".`,
+          boardId: activeBoard.id,
+          taskId: prevTaskSnapshot.id,
+        })));
+      }
       return;
     }
 
@@ -967,7 +926,6 @@ export function KanbanWorkspace() {
               sensors={sensors}
               collisionDetection={closestCorners}
               onDragStart={handleDragStart}
-              onDragOver={handleDragOver}
               onDragEnd={handleDragEnd}
             >
               <div data-tour="board-columns" className="flex min-h-full items-start gap-4">
@@ -984,6 +942,7 @@ export function KanbanWorkspace() {
                         key={column.id}
                         column={column}
                         tasks={colTasks}
+                        canDragTask={(task) => isTaskCreator(task, currentUser)}
                         isFirstColumn={colIdx === 0}
                         canManageColumn={canManageBoard}
                         onTaskClick={(task) => setSelectedTaskId(task.id)}

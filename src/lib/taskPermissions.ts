@@ -1,0 +1,57 @@
+import type { StaffUser, Task } from "@/types/board";
+
+export function isTaskCreator(task: Task, user: StaffUser | null | undefined): boolean {
+  return Boolean(user && task.createdById && task.createdById === user.id);
+}
+
+function canRunWorkflow(task: Task, actor: StaffUser): boolean {
+  const handoffs = task.handoffs ?? [];
+  const activeHandoff = handoffs.find((entry) => !entry.completedAt) ?? handoffs[handoffs.length - 1];
+  const currentHolder = activeHandoff?.assignee || task.assignee;
+  const creatorManager = actor.role === "admin" && (
+    isTaskCreator(task, actor) ||
+    (!task.createdById && task.createdBy === actor.name) ||
+    (!task.createdById && !task.createdBy)
+  );
+  return creatorManager || actor.name === task.sponsor || actor.name === task.assignee ||
+    actor.name === currentHolder;
+}
+
+function hasNewHistoryAction(previous: Task, next: Task, action: string): boolean {
+  return (next.history ?? [])
+    .slice((previous.history ?? []).length)
+    .some((entry) => entry.action === action);
+}
+
+export function forbiddenProtectedTaskField(
+  previous: Task,
+  next: Task,
+  actor: StaffUser,
+  doneColumnId: string | undefined
+): string | null {
+  if (isTaskCreator(previous, actor)) return null;
+
+  if (previous.priority !== next.priority) return "độ ưu tiên";
+  if ((previous.dueDate ?? "") !== (next.dueDate ?? "")) return "hạn chót";
+  if ((previous.sponsor ?? "") !== (next.sponsor ?? "")) return "người chủ trì";
+
+  const workflowAllowed = canRunWorkflow(previous, actor);
+  const previousHandoffs = previous.handoffs ?? [];
+  const nextHandoffs = next.handoffs ?? [];
+  const validHandoff = workflowAllowed &&
+    nextHandoffs.length === previousHandoffs.length + 1 &&
+    nextHandoffs[nextHandoffs.length - 1]?.assignee === next.assignee &&
+    hasNewHistoryAction(previous, next, "handoff");
+  const validCompletion = workflowAllowed &&
+    !previous.completedAt && Boolean(next.completedAt) &&
+    next.columnId === doneColumnId &&
+    hasNewHistoryAction(previous, next, "completed");
+
+  if ((previous.assignee ?? "") !== (next.assignee ?? "") && !validHandoff) {
+    return "người đang cầm việc";
+  }
+  if (previous.columnId !== next.columnId && !validCompletion) {
+    return "trạng thái";
+  }
+  return null;
+}
