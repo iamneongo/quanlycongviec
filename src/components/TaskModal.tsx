@@ -366,8 +366,8 @@ export function TaskModal({
   const [activeTab, setActiveTab] = useState<"details" | "history">("details");
   const [historyStepFilter, setHistoryStepFilter] = useState<string>("all");
   const [historyTypeFilter, setHistoryTypeFilter] = useState<string>("all");
-  const titleOnFocusRef = useRef<string>("");
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const descOnFocusRef = useRef<string>("");
   const [isExpanded, setIsExpanded] = useState(false);
   const [newSubtaskTitle, setNewSubtaskTitle] = useState("");
@@ -418,6 +418,7 @@ export function TaskModal({
 
   const actorName = currentUserName || task.assignee || task.sponsor || "Thành viên";
   const canEditProtectedFields = isTaskCreator(task, currentUser);
+  const titleChanged = titleDraft !== null && titleDraft !== task.title;
 
   const makeHistory = (
     action: TaskHistoryEntry["action"],
@@ -446,6 +447,20 @@ export function TaskModal({
   const confirmProtectedChange = async (options: ConfirmOptions): Promise<boolean> => {
     if (!canEditProtectedFields || !onRequestConfirm) return false;
     return onRequestConfirm({ ...options, variant: "primary" });
+  };
+
+  const saveTitle = () => {
+    const nextTitle = titleDraft?.trim();
+    if (!nextTitle || !titleChanged) return;
+    onUpdate({
+      ...task,
+      title: nextTitle,
+      history: [
+        ...(task.history ?? []),
+        makeHistory("updated", `Đổi tên công việc "${task.title}" → "${nextTitle}"`),
+      ],
+    });
+    setTitleDraft(null);
   };
 
   const handleAddCustomTag = (e: React.FormEvent) => {
@@ -929,36 +944,35 @@ export function TaskModal({
           {activeTab === "details" ? (
             <>
           {/* Editable Title */}
-          <div className="group rounded-lg border border-transparent px-2 py-1.5 -mx-2 transition-colors hover:border-[var(--notion-border)] hover:bg-[var(--notion-hover)] focus-within:border-[#2383e2] focus-within:bg-[var(--notion-card)]">
-          <div className="flex items-center gap-2">
-          <input
-            ref={titleInputRef}
-            aria-label="Tên công việc, bấm để chỉnh sửa"
-            type="text"
-            value={task.title}
-            onFocus={() => {
-              titleOnFocusRef.current = task.title;
-            }}
-            onChange={(e) => updateField("title", e.target.value)}
-            onBlur={() => {
-              const prev = titleOnFocusRef.current.trim();
-              const curr = task.title.trim();
-              if (prev && curr && prev !== curr) {
-                onUpdate({
-                  ...task,
-                  history: [
-                    ...(task.history ?? []),
-                    makeHistory("updated", `Đổi tên công việc "${prev}" → "${curr}"`),
-                  ],
-                });
-              }
-            }}
-            placeholder="Tên công việc..."
-            className="min-w-0 flex-1 bg-transparent text-[24px] font-bold leading-tight text-[var(--foreground)] placeholder:text-[var(--notion-muted)] outline-none"
-          />
-          <button type="button" aria-label="Sửa tên công việc" title="Sửa tên công việc" onClick={() => titleInputRef.current?.focus()} className="rounded-md p-1.5 text-[var(--notion-muted)] hover:bg-[var(--notion-card)] hover:text-[#2383e2]"><Pencil className="h-4 w-4" /></button>
-          </div>
-          <p className="mt-0.5 text-[11px] text-[var(--notion-muted)]">Bấm vào tiêu đề hoặc biểu tượng bút để đổi tên</p>
+          <div className="group -mx-2 rounded-lg border border-transparent px-2 py-1.5 transition-colors hover:border-[var(--notion-border)] hover:bg-[var(--notion-hover)] focus-within:border-[#2383e2] focus-within:bg-[var(--notion-card)]">
+            <div className="flex items-center gap-2">
+              <input
+                ref={titleInputRef}
+                aria-label="Tên công việc, bấm để chỉnh sửa"
+                type="text"
+                value={titleDraft ?? task.title}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") saveTitle();
+                  if (e.key === "Escape" && titleChanged) {
+                    e.stopPropagation();
+                    setTitleDraft(null);
+                    titleInputRef.current?.blur();
+                  }
+                }}
+                placeholder="Tên công việc..."
+                className="min-w-0 flex-1 bg-transparent text-[24px] font-bold leading-tight text-[var(--foreground)] placeholder:text-[var(--notion-muted)] outline-none"
+              />
+              {titleChanged ? (
+                <>
+                  <button type="button" disabled={!titleDraft?.trim()} onClick={saveTitle} className="rounded-md bg-[#2383e2] px-2.5 py-1 text-[12px] font-medium text-white hover:bg-[#1b6ec2] disabled:cursor-not-allowed disabled:opacity-50">Lưu</button>
+                  <button type="button" onClick={() => setTitleDraft(null)} className="rounded-md border border-[var(--notion-border)] px-2.5 py-1 text-[12px] hover:bg-[var(--notion-hover)]">Hủy</button>
+                </>
+              ) : (
+                <button type="button" aria-label="Sửa tên công việc" title="Sửa tên công việc" onClick={() => titleInputRef.current?.focus()} className="rounded-md p-1.5 text-[var(--notion-muted)] hover:bg-[var(--notion-card)] hover:text-[#2383e2]"><Pencil className="h-4 w-4" /></button>
+              )}
+            </div>
+            <p className="mt-0.5 text-[11px] text-[var(--notion-muted)]">{titleChanged ? "Tên mới chưa được lưu" : "Bấm vào tiêu đề hoặc biểu tượng bút để đổi tên"}</p>
           </div>
 
           <div className="mt-5">
