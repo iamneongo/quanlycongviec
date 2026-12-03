@@ -367,6 +367,7 @@ export function TaskModal({
   const [historyStepFilter, setHistoryStepFilter] = useState<string>("all");
   const [historyTypeFilter, setHistoryTypeFilter] = useState<string>("all");
   const titleOnFocusRef = useRef<string>("");
+  const titleInputRef = useRef<HTMLInputElement>(null);
   const descOnFocusRef = useRef<string>("");
   const [isExpanded, setIsExpanded] = useState(false);
   const [newSubtaskTitle, setNewSubtaskTitle] = useState("");
@@ -928,7 +929,11 @@ export function TaskModal({
           {activeTab === "details" ? (
             <>
           {/* Editable Title */}
+          <div className="group rounded-lg border border-transparent px-2 py-1.5 -mx-2 transition-colors hover:border-[var(--notion-border)] hover:bg-[var(--notion-hover)] focus-within:border-[#2383e2] focus-within:bg-[var(--notion-card)]">
+          <div className="flex items-center gap-2">
           <input
+            ref={titleInputRef}
+            aria-label="Tên công việc, bấm để chỉnh sửa"
             type="text"
             value={task.title}
             onFocus={() => {
@@ -949,8 +954,12 @@ export function TaskModal({
               }
             }}
             placeholder="Tên công việc..."
-            className="w-full bg-transparent text-[24px] font-bold leading-tight text-[var(--foreground)] placeholder:text-[var(--notion-muted)] outline-none"
+            className="min-w-0 flex-1 bg-transparent text-[24px] font-bold leading-tight text-[var(--foreground)] placeholder:text-[var(--notion-muted)] outline-none"
           />
+          <button type="button" aria-label="Sửa tên công việc" title="Sửa tên công việc" onClick={() => titleInputRef.current?.focus()} className="rounded-md p-1.5 text-[var(--notion-muted)] hover:bg-[var(--notion-card)] hover:text-[#2383e2]"><Pencil className="h-4 w-4" /></button>
+          </div>
+          <p className="mt-0.5 text-[11px] text-[var(--notion-muted)]">Bấm vào tiêu đề hoặc biểu tượng bút để đổi tên</p>
+          </div>
 
           <div className="mt-5">
             <h3 className="mb-2 text-[13px] font-semibold text-[var(--foreground)]">

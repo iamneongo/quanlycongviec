@@ -534,7 +534,17 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           onMarkNotificationRead={(id) => void markNotificationRead(id)}
           onMarkAllNotificationsRead={() => void markAllNotificationsRead()}
           onOpenNotification={(n) => {
-            router.push(`/notifications?id=${encodeURIComponent(n.id)}`);
+            const board = boards.find((item) => item.id === n.boardId);
+            const task = board?.tasks.find((item) => item.id === n.taskId);
+            if (board && task) {
+              setActiveBoardId(board.id);
+              router.push(`/?board=${encodeURIComponent(board.id)}&task=${encodeURIComponent(task.id)}`);
+              if (pathname === "/") {
+                window.dispatchEvent(new CustomEvent("open-workspace-task", { detail: task.id }));
+              }
+            } else {
+              router.push(`/notifications?id=${encodeURIComponent(n.id)}`);
+            }
           }}
         />
         <div className="flex flex-1 flex-col min-w-0 overflow-hidden">

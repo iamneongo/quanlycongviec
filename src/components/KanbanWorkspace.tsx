@@ -89,6 +89,11 @@ export function KanbanWorkspace() {
     if (typeof window === "undefined") return null;
     return new URLSearchParams(window.location.search).get("task");
   });
+  React.useEffect(() => {
+    const openTask = (event: Event) => setSelectedTaskId((event as CustomEvent<string>).detail);
+    window.addEventListener("open-workspace-task", openTask);
+    return () => window.removeEventListener("open-workspace-task", openTask);
+  }, []);
   const [timelineTaskId, setTimelineTaskId] = useState<string | null>(null);
 
   const [isAddingColumn, setIsAddingColumn] = useState(false);
