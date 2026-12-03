@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
+import Busboy from "busboy";
+import { randomUUID } from "node:crypto";
+import { createWriteStream } from "node:fs";
 import fs from "fs/promises";
 import path from "path";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { requireUser } from "@/lib/apiAuth";
-
-const MAX_FILE_BYTES = 15 * 1024 * 1024; // 15MB
 
 function inferType(filename: string): "pdf" | "doc" | "sheet" | "file" {
   const ext = path.extname(filename).toLowerCase();
@@ -14,22 +17,27 @@ function inferType(filename: string): "pdf" | "doc" | "sheet" | "file" {
 }
 
 export async function POST(request: Request) {
+  let destPath: string | undefined;
+  let writePromise: Promise<void> | undefined;
   try {
     const auth = await requireUser();
     if (auth.error) return auth.error;
-    const formData = await request.formData();
-    const file = formData.get("file");
-
-    if (!(file instanceof File)) {
+    const contentType = request.headers.get("content-type") ?? "";
+    if (!contentType.toLowerCase().startsWith("multipart/form-data") || !request.body) {
       return NextResponse.json(
-        { error: "Không tìm thấy file tải lên." },
+        { error: "Yêu cầu tải lên không hợp lệ." },
         { status: 400 }
       );
     }
-
-    if (file.size > MAX_FILE_BYTES) {
+    let parser: ReturnType<typeof Busboy>;
+    try {
+      parser = Busboy({
+        headers: { "content-type": contentType },
+        limits: { files: 1, parts: 1 },
+      });
+    } catch {
       return NextResponse.json(
-        { error: "File vượt quá giới hạn 15MB." },
+        { error: "Yêu cầu tải lên không hợp lệ." },
         { status: 400 }
       );
     }
@@ -37,23 +45,43 @@ export async function POST(request: Request) {
     const uploadsDir = path.join(process.cwd(), "public", "uploads");
     await fs.mkdir(uploadsDir, { recursive: true });
 
-    const safeBase = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const uniqueName = `${Date.now()}-${safeBase}`;
-    const destPath = path.join(uploadsDir, uniqueName);
+    let uploaded: { name: string; url: string; size: number; type: ReturnType<typeof inferType> } | undefined;
+    parser.on("file", (field, stream, info) => {
+      if (field !== "file" || !info.filename || uploaded) {
+        stream.resume();
+        return;
+      }
+      const name = path.basename(info.filename.replace(/\\/g, "/"));
+      const safeBase = name.replace(/[^a-zA-Z0-9._-]/g, "_") || "file";
+      const uniqueName = `${Date.now()}-${randomUUID()}-${safeBase}`;
+      destPath = path.join(uploadsDir, uniqueName);
+      uploaded = { name, url: `/uploads/${uniqueName}`, size: 0, type: inferType(name) };
+      const counter = new Transform({
+        transform(chunk: Buffer, _encoding, callback) {
+          uploaded!.size += chunk.length;
+          callback(null, chunk);
+        },
+      });
+      writePromise = pipeline(stream, counter, createWriteStream(destPath, { flags: "wx" }));
+      void writePromise.catch((error) => parser.destroy(error));
+    });
 
-    const bytes = await file.arrayBuffer();
-    await fs.writeFile(destPath, Buffer.from(bytes));
+    await pipeline(Readable.fromWeb(request.body as import("node:stream/web").ReadableStream), parser);
+    if (!uploaded || !writePromise) {
+      return NextResponse.json(
+        { error: "Không tìm thấy file tải lên." },
+        { status: 400 }
+      );
+    }
+    await writePromise;
 
     return NextResponse.json(
-      {
-        name: file.name,
-        url: `/uploads/${uniqueName}`,
-        size: file.size,
-        type: inferType(file.name),
-      },
+      uploaded,
       { status: 201 }
     );
   } catch (err) {
+    if (writePromise) await writePromise.catch(() => {});
+    if (destPath) await fs.rm(destPath, { force: true }).catch(() => {});
     console.error("POST /api/upload error:", err);
     return NextResponse.json(
       { error: "Không thể lưu file tải lên." },

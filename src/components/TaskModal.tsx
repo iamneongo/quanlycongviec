@@ -1522,7 +1522,7 @@ export function TaskModal({
                       <span>Kéo thả file vào đây hoặc bấm để tải lên</span>
                     </div>
                     <span className="text-[11px] text-[var(--notion-muted)]">
-                      Tự động ghi nhận người upload: <strong>{actorName}</strong> (tối đa 15MB/file)
+                      Tự động ghi nhận người upload: <strong>{actorName}</strong>
                     </span>
                   </>
                 )}
