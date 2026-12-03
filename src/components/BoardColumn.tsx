@@ -7,6 +7,7 @@ import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { Column, ColumnColor, Task } from "@/types/board";
 import { COLUMN_COLOR_STYLES } from "@/data/initialData";
 import { TaskCard } from "@/components/TaskCard";
+import TaskDescriptionEditor from "@/components/TaskDescriptionEditor";
 
 interface BoardColumnProps {
   column: Column;
@@ -301,36 +302,26 @@ export function BoardColumn({
         {isAdding ? (
           <form
             onSubmit={handleQuickAddSubmit}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setIsAdding(false);
+                setNewTaskTitle("");
+                setNewTaskDescription("");
+              }
+            }}
             className="rounded-lg border border-[#2383e2]/60 bg-[var(--notion-card)] p-2 shadow-sm"
           >
             <input
               ref={addInputRef}
               value={newTaskTitle}
               onChange={(e) => setNewTaskTitle(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  setIsAdding(false);
-                  setNewTaskTitle("");
-                  setNewTaskDescription("");
-                }
-              }}
               placeholder="Nhập tên công việc..."
               className="w-full bg-transparent text-[13px] text-[var(--foreground)] placeholder:text-[var(--notion-muted)] outline-none"
             />
-            <textarea
+            <TaskDescriptionEditor
               value={newTaskDescription}
-              onChange={(e) => setNewTaskDescription(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  setIsAdding(false);
-                  setNewTaskTitle("");
-                  setNewTaskDescription("");
-                }
-              }}
-              rows={3}
-              aria-label="Mô tả chi tiết công việc"
-              placeholder="Mô tả chi tiết công việc (tùy chọn)..."
-              className="mt-2 w-full resize-y rounded-md border border-[var(--notion-border)] bg-transparent px-2 py-1.5 text-[12px] text-[var(--foreground)] placeholder:text-[var(--notion-muted)] outline-none focus:border-[#2383e2]"
+              onChange={setNewTaskDescription}
+              compact
             />
             <div className="mt-2 flex items-center justify-between">
               <span className="text-[11px] text-[var(--notion-muted)]">

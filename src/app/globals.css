@@ -63,3 +63,48 @@ body {
 .dark ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.28);
 }
+
+.task-description-editor .tiptap {
+  min-height: 7rem;
+}
+
+.task-description-editor.min-h-20 .tiptap {
+  min-height: 4rem;
+}
+
+.task-description-editor .tiptap > * + * {
+  margin-top: 0.5rem;
+}
+
+.task-description-editor .tiptap h2 {
+  font-size: 1.1rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.task-description-editor .tiptap ul {
+  list-style: disc;
+  padding-left: 1.4rem;
+}
+
+.task-description-editor .tiptap ol {
+  list-style: decimal;
+  padding-left: 1.4rem;
+}
+
+.task-description-editor .tiptap li + li {
+  margin-top: 0.15rem;
+}
+
+.task-description-editor .tiptap a {
+  color: #2383e2;
+  text-decoration: underline;
+}
+
+.task-description-editor .tiptap p.is-editor-empty:first-child::before {
+  color: var(--notion-muted);
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}

@@ -43,6 +43,7 @@ import {
 import { ConfirmOptions } from "@/components/ConfirmDialog";
 import CustomSelect from "@/components/CustomSelect";
 import FilePreviewModal from "@/components/FilePreviewModal";
+import TaskDescriptionEditor from "@/components/TaskDescriptionEditor";
 import {
   formatDuration,
   getStepDurations,
@@ -792,19 +793,16 @@ export function TaskModal({
           />
 
           <div className="mt-5">
-            <label
-              htmlFor="task-description"
-              className="mb-2 block text-[13px] font-semibold text-[var(--foreground)]"
-            >
+            <h3 className="mb-2 text-[13px] font-semibold text-[var(--foreground)]">
               Mô tả chi tiết công việc
-            </label>
-            <textarea
-              id="task-description"
+            </h3>
+            <TaskDescriptionEditor
+              key={task.id}
               value={task.description}
               onFocus={() => {
                 descOnFocusRef.current = task.description;
               }}
-              onChange={(e) => updateField("description", e.target.value)}
+              onChange={(value) => updateField("description", value)}
               onBlur={() => {
                 if (descOnFocusRef.current !== task.description) {
                   onUpdate({
@@ -816,9 +814,6 @@ export function TaskModal({
                   });
                 }
               }}
-              rows={4}
-              placeholder="Mô tả nội dung, yêu cầu và kết quả cần đạt..."
-              className="w-full resize-y rounded-lg border border-[var(--notion-border)] bg-[var(--notion-card)] p-3 text-[13.5px] leading-relaxed text-[var(--foreground)] placeholder:text-[var(--notion-muted)] outline-none focus:border-[#2383e2]"
             />
           </div>
 

@@ -55,6 +55,7 @@ import { TimelineView } from "@/components/TimelineView";
 import { TourGuide } from "@/components/TourGuide";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { isTaskVisibleToUser } from "@/lib/taskMetrics";
+import { taskDescriptionPlainText } from "@/lib/taskDescription";
 
 export function KanbanWorkspace() {
   const {
@@ -144,7 +145,7 @@ export function KanbanWorkspace() {
       const matchesQuery =
         !q ||
         task.title.toLowerCase().includes(q) ||
-        task.description.toLowerCase().includes(q) ||
+        taskDescriptionPlainText(task.description).toLowerCase().includes(q) ||
         task.tags.some((t) => t.label.toLowerCase().includes(q)) ||
         (task.assignee?.toLowerCase().includes(q) ?? false);
       return matchesPriority && matchesDept && matchesQuery;
