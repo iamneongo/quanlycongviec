@@ -98,6 +98,85 @@ function createUniqueId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+type UploadProgress = {
+  fileName: string;
+  fileIndex: number;
+  fileCount: number;
+  percent: number;
+  processing: boolean;
+};
+
+type UploadResponse = {
+  name?: string;
+  url?: string;
+  size?: number;
+  type?: DocumentItem["type"];
+  error?: string;
+};
+
+type UploadedFile = UploadResponse & { name: string; url: string };
+
+function uploadFileWithProgress(
+  file: File,
+  onProgress: (loadedFraction: number, processing: boolean) => void
+): Promise<UploadedFile> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const formData = new FormData();
+    formData.append("file", file);
+
+    xhr.open("POST", "/api/upload");
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        const fraction = Math.min(1, event.loaded / event.total);
+        onProgress(fraction, fraction === 1);
+      }
+    };
+    xhr.onerror = () => reject(new Error(`Không thể tải lên ${file.name}`));
+    xhr.onload = () => {
+      let data: UploadResponse;
+      try {
+        data = JSON.parse(xhr.responseText) as UploadResponse;
+      } catch {
+        reject(new Error(`Máy chủ trả về dữ liệu không hợp lệ cho ${file.name}`));
+        return;
+      }
+      if (xhr.status < 200 || xhr.status >= 300 || !data.url || !data.name) {
+        reject(new Error(data.error || `Không thể tải lên ${file.name}`));
+        return;
+      }
+      resolve({ ...data, name: data.name, url: data.url });
+    };
+    xhr.send(formData);
+  });
+}
+
+function UploadProgressView({ progress }: { progress: UploadProgress }) {
+  return (
+    <div className="w-full space-y-1.5 text-left" aria-live="polite">
+      <div className="flex items-center justify-between gap-3 text-[12px] font-medium text-[#2383e2]">
+        <span className="min-w-0 truncate">
+          {progress.processing ? "Đang xử lý trên máy chủ" : "Đang tải tài liệu"} · {progress.fileIndex}/{progress.fileCount}: {progress.fileName}
+        </span>
+        <span className="shrink-0 tabular-nums">{progress.percent}%</span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label={`Tiến độ tải lên ${progress.fileName}`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progress.percent}
+        className="h-2 overflow-hidden rounded-full bg-[#2383e2]/15"
+      >
+        <div
+          className="h-full rounded-full bg-[#2383e2] transition-[width] duration-150"
+          style={{ width: `${progress.percent}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
 function createHistoryEntry(
   action: TaskHistoryEntry["action"],
   actor: string,
@@ -141,6 +220,7 @@ export function TaskModal({
   const [editingTagLabel, setEditingTagLabel] = useState("");
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -315,26 +395,38 @@ export function TaskModal({
 
   const handleUploadFiles = async (files: FileList | File[], forHandoff = false) => {
     const fileList = Array.from(files);
-    if (fileList.length === 0) return;
+    if (fileList.length === 0 || uploadingFile) return;
 
     setUploadError(null);
     setUploadingFile(true);
+    const totalBytes = fileList.reduce((sum, file) => sum + file.size, 0);
+    let completedBytes = 0;
     try {
       const uploadedDocs: DocumentItem[] = [];
-      for (const file of fileList) {
-        const fd = new FormData();
-        fd.append("file", file);
-        const res = await fetch("/api/upload", { method: "POST", body: fd });
-        const data = (await res.json()) as {
-          name?: string;
-          url?: string;
-          size?: number;
-          type?: DocumentItem["type"];
-          error?: string;
-        };
-        if (!res.ok || !data.url || !data.name) {
-          throw new Error(data.error || `Không thể tải lên ${file.name}`);
-        }
+      for (const [index, file] of fileList.entries()) {
+        const fileIndex = index + 1;
+        const percentBeforeFile = totalBytes > 0
+          ? Math.round((completedBytes / totalBytes) * 100)
+          : 0;
+        setUploadProgress({
+          fileName: file.name,
+          fileIndex,
+          fileCount: fileList.length,
+          percent: percentBeforeFile,
+          processing: false,
+        });
+        const data = await uploadFileWithProgress(file, (fraction, processing) => {
+          const transferredBytes = completedBytes + file.size * fraction;
+          setUploadProgress({
+            fileName: file.name,
+            fileIndex,
+            fileCount: fileList.length,
+            percent: totalBytes > 0
+              ? Math.min(99, Math.round((transferredBytes / totalBytes) * 100))
+              : 0,
+            processing,
+          });
+        });
         uploadedDocs.push({
           id: createUniqueId("td"),
           name: data.name,
@@ -347,6 +439,7 @@ export function TaskModal({
             ? `B${(task.handoffs?.length ?? 0) + 1}`
             : activeHandoff?.stepCode,
         });
+        completedBytes += file.size;
       }
 
       if (forHandoff) {
@@ -367,6 +460,7 @@ export function TaskModal({
       );
     } finally {
       setUploadingFile(false);
+      setUploadProgress(null);
     }
   };
 
@@ -1269,6 +1363,7 @@ export function TaskModal({
                     <input
                       type="file"
                       multiple
+                      disabled={uploadingFile}
                       className="hidden"
                       onChange={(e) => {
                         if (e.target.files?.length) {
@@ -1278,6 +1373,11 @@ export function TaskModal({
                       }}
                     />
                   </label>
+                  {uploadingFile && uploadProgress && (
+                    <div className="mt-2">
+                      <UploadProgressView progress={uploadProgress} />
+                    </div>
+                  )}
                   {handoffUploadedDocs.length > 0 && (
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {handoffUploadedDocs.map((d) => (
@@ -1491,7 +1591,9 @@ export function TaskModal({
                     handleUploadFiles(e.dataTransfer.files, false);
                   }
                 }}
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => {
+                  if (!uploadingFile) fileInputRef.current?.click();
+                }}
                 className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-3 py-3 text-center transition-colors ${
                   isDraggingFile
                     ? "border-[#2383e2] bg-[#2383e2]/10"
@@ -1502,6 +1604,7 @@ export function TaskModal({
                   ref={fileInputRef}
                   type="file"
                   multiple
+                  disabled={uploadingFile}
                   className="hidden"
                   onChange={(e) => {
                     if (e.target.files?.length) {
@@ -1511,9 +1614,15 @@ export function TaskModal({
                   }}
                 />
                 {uploadingFile ? (
-                  <div className="flex items-center gap-2 text-[12px] font-medium text-[#2383e2]">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Đang tải tài liệu lên...
+                  <div className="w-full px-1">
+                    {uploadProgress ? (
+                      <UploadProgressView progress={uploadProgress} />
+                    ) : (
+                      <div className="flex items-center justify-center gap-2 text-[12px] font-medium text-[#2383e2]">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Đang chuẩn bị tải tài liệu...
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <>
