@@ -13,7 +13,7 @@ interface BoardColumnProps {
   tasks: Task[];
   isFirstColumn?: boolean;
   onTaskClick: (task: Task) => void;
-  onQuickAddTask: (columnId: string, title: string) => void;
+  onQuickAddTask: (columnId: string, title: string, description: string) => void;
   onRenameColumn: (columnId: string, title: string) => void;
   onChangeColumnColor: (columnId: string, color: ColumnColor) => void;
   onDeleteColumn: (columnId: string) => void;
@@ -44,6 +44,7 @@ export function BoardColumn({
 }: BoardColumnProps) {
   const [isAdding, setIsAdding] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState("");
+  const [newTaskDescription, setNewTaskDescription] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(column.title);
@@ -109,10 +110,12 @@ export function BoardColumn({
     const trimmed = newTaskTitle.trim();
     if (!trimmed) {
       setIsAdding(false);
+      setNewTaskDescription("");
       return;
     }
-    onQuickAddTask(column.id, trimmed);
+    onQuickAddTask(column.id, trimmed, newTaskDescription.trim());
     setNewTaskTitle("");
+    setNewTaskDescription("");
     addInputRef.current?.focus();
   };
 
@@ -308,14 +311,30 @@ export function BoardColumn({
                 if (e.key === "Escape") {
                   setIsAdding(false);
                   setNewTaskTitle("");
+                  setNewTaskDescription("");
                 }
               }}
               placeholder="Nhập tên công việc..."
               className="w-full bg-transparent text-[13px] text-[var(--foreground)] placeholder:text-[var(--notion-muted)] outline-none"
             />
+            <textarea
+              value={newTaskDescription}
+              onChange={(e) => setNewTaskDescription(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  setIsAdding(false);
+                  setNewTaskTitle("");
+                  setNewTaskDescription("");
+                }
+              }}
+              rows={3}
+              aria-label="Mô tả chi tiết công việc"
+              placeholder="Mô tả chi tiết công việc (tùy chọn)..."
+              className="mt-2 w-full resize-y rounded-md border border-[var(--notion-border)] bg-transparent px-2 py-1.5 text-[12px] text-[var(--foreground)] placeholder:text-[var(--notion-muted)] outline-none focus:border-[#2383e2]"
+            />
             <div className="mt-2 flex items-center justify-between">
               <span className="text-[11px] text-[var(--notion-muted)]">
-                Enter để lưu • Esc để hủy
+                Bấm Thêm để lưu • Esc để hủy
               </span>
               <div className="flex items-center gap-1">
                 <button
@@ -323,6 +342,7 @@ export function BoardColumn({
                   onClick={() => {
                     setIsAdding(false);
                     setNewTaskTitle("");
+                    setNewTaskDescription("");
                   }}
                   className="rounded px-2 py-0.5 text-[11.5px] text-[var(--notion-muted)] hover:bg-[var(--notion-hover)]"
                 >

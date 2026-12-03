@@ -791,6 +791,37 @@ export function TaskModal({
             className="w-full bg-transparent text-[24px] font-bold leading-tight text-[var(--foreground)] placeholder:text-[var(--notion-muted)] outline-none"
           />
 
+          <div className="mt-5">
+            <label
+              htmlFor="task-description"
+              className="mb-2 block text-[13px] font-semibold text-[var(--foreground)]"
+            >
+              Mô tả chi tiết công việc
+            </label>
+            <textarea
+              id="task-description"
+              value={task.description}
+              onFocus={() => {
+                descOnFocusRef.current = task.description;
+              }}
+              onChange={(e) => updateField("description", e.target.value)}
+              onBlur={() => {
+                if (descOnFocusRef.current !== task.description) {
+                  onUpdate({
+                    ...task,
+                    history: [
+                      ...(task.history ?? []),
+                      makeHistory("updated", "Đã cập nhật mô tả chi tiết công việc"),
+                    ],
+                  });
+                }
+              }}
+              rows={4}
+              placeholder="Mô tả nội dung, yêu cầu và kết quả cần đạt..."
+              className="w-full resize-y rounded-lg border border-[var(--notion-border)] bg-[var(--notion-card)] p-3 text-[13.5px] leading-relaxed text-[var(--foreground)] placeholder:text-[var(--notion-muted)] outline-none focus:border-[#2383e2]"
+            />
+          </div>
+
           {/* Notion-style Properties Grid */}
           <div className="mt-6 space-y-2.5 text-[13px]">
             {/* Status */}
@@ -1520,34 +1551,6 @@ export function TaskModal({
                 })}
               </div>
             )}
-          </div>
-
-          {/* Description */}
-          <div>
-            <h3 className="mb-2 text-[13px] font-semibold text-[var(--foreground)]">
-              Mô tả chi tiết
-            </h3>
-            <textarea
-              value={task.description}
-              onFocus={() => {
-                descOnFocusRef.current = task.description;
-              }}
-              onChange={(e) => updateField("description", e.target.value)}
-              onBlur={() => {
-                if (descOnFocusRef.current !== task.description) {
-                  onUpdate({
-                    ...task,
-                    history: [
-                      ...(task.history ?? []),
-                      makeHistory("updated", "Đã cập nhật mô tả chi tiết công việc"),
-                    ],
-                  });
-                }
-              }}
-              rows={4}
-              placeholder="Thêm ghi chú, yêu cầu hoặc liên kết..."
-              className="w-full resize-none rounded-lg border border-[var(--notion-border)] bg-[var(--notion-card)] p-3 text-[13.5px] leading-relaxed text-[var(--foreground)] placeholder:text-[var(--notion-muted)] outline-none focus:border-[#2383e2]"
-            />
           </div>
 
             {/* Folder & Documents */}

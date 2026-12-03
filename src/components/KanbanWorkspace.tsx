@@ -318,14 +318,14 @@ export function KanbanWorkspace() {
   };
 
   // Task CRUD
-  const handleQuickAddTask = (columnId: string, title: string) => {
+  const handleQuickAddTask = (columnId: string, title: string, description: string) => {
     const now = new Date().toISOString();
     const actor = currentUser?.name || "Thành viên";
     const newTask: Task = {
       id: `task-${Date.now()}`,
       columnId,
       title,
-      description: "",
+      description,
       priority: "medium",
       tags: [],
       subtasks: [],
