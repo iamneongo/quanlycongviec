@@ -49,7 +49,7 @@ import FilePreviewModal from "@/components/FilePreviewModal";
 import TaskDescriptionEditor from "@/components/TaskDescriptionEditor";
 import { assigneeNames, holderNames } from "@/lib/assignees";
 import { isTaskCreator } from "@/lib/taskPermissions";
-import { getInheritedDocuments, mergeHandoffDocuments } from "@/lib/handoffDocuments";
+import { getInheritedDocuments } from "@/lib/handoffDocuments";
 import {
   formatDuration,
   getStepDurations,
@@ -390,7 +390,6 @@ export function TaskModal({
   const [handoffNote, setHandoffNote] = useState("");
   const [handoffResult, setHandoffResult] = useState("");
   const [handoffKind, setHandoffKind] = useState<"handoff" | "revision">("handoff");
-  const [handoffUploadedDocs, setHandoffUploadedDocs] = useState<DocumentItem[]>([]);
   const [isCompleting, setIsCompleting] = useState(false);
   const [finalDocumentId, setFinalDocumentId] = useState("");
   const [completionResult, setCompletionResult] = useState("");
@@ -575,7 +574,7 @@ export function TaskModal({
     );
   };
 
-  const handleUploadFiles = async (files: FileList | File[], forHandoff = false) => {
+  const handleUploadFiles = async (files: FileList | File[]) => {
     const fileList = Array.from(files);
     if (fileList.length === 0 || uploadingFile) return;
 
@@ -617,16 +616,12 @@ export function TaskModal({
           size: data.size,
           uploadedBy: actorName,
           uploadedAt: new Date().toISOString(),
-          stepCode: forHandoff
-            ? `B${(task.handoffs?.length ?? 0) + 1}`
-            : activeHandoff?.stepCode,
+          stepCode: activeHandoff?.stepCode,
         });
         completedBytes += file.size;
       }
 
-      if (forHandoff) {
-        setHandoffUploadedDocs((prev) => [...prev, ...uploadedDocs]);
-      } else {
+      {
         const newHistories = uploadedDocs.map((d) =>
           makeHistory("file_uploaded", `Đã tải lên tài liệu "${d.name}"`)
         );
@@ -722,8 +717,7 @@ export function TaskModal({
 
     const now = new Date().toISOString();
     const prevHolder = actorName;
-    const docs = mergeHandoffDocuments(inheritedDocuments, handoffUploadedDocs);
-    const newDocs = docs.filter(doc => !inheritedDocuments.some(existing => existing.id === doc.id || (existing.url && existing.url === doc.url)));
+    const docs = inheritedDocuments;
 
     const updatedHistory: HandoffEntry[] = handoffs.map((h) =>
       !h.completedAt
@@ -762,7 +756,7 @@ export function TaskModal({
           "handoff",
           `${handoffKind === "revision" ? "Yêu cầu chỉnh sửa" : "Chuyển tiếp"} ${nextCode} cho ${handoffAssignees.join(", ")}${
             nextDept ? ` (${nextDept.name})` : ""
-          }${inheritedDocuments.length > 0 ? `, kế thừa ${inheritedDocuments.length} tài liệu` : ""}${newDocs.length > 0 ? `, bổ sung ${newDocs.length} tài liệu mới` : ""}`,
+          }${inheritedDocuments.length > 0 ? `, kế thừa ${inheritedDocuments.length} tài liệu` : ""}`,
           actorName,
           nextCode
         ),
@@ -773,7 +767,6 @@ export function TaskModal({
     setHandoffNote("");
     setHandoffResult("");
     setHandoffKind("handoff");
-    setHandoffUploadedDocs([]);
     setIsHandingOff(false);
   };
 
@@ -1555,70 +1548,6 @@ export function TaskModal({
                     </ul>
                   </div>
                 )}
-                {/* Additional files are optional; existing files are inherited automatically. */}
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (e.dataTransfer.files?.length) {
-                      handleUploadFiles(e.dataTransfer.files, true);
-                    }
-                  }}
-                  className="rounded-md border border-dashed border-[var(--notion-border)] bg-[var(--notion-sidebar)]/50 p-2 text-[11.5px]"
-                >
-                  <label className="flex cursor-pointer items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 text-[var(--notion-muted)]">
-                      <UploadCloud className="h-3.5 w-3.5 text-[#2383e2]" />
-                      <span>Bổ sung file mới (tùy chọn) — kéo thả hoặc bấm chọn</span>
-                    </span>
-                    <input
-                      type="file"
-                      multiple
-                      disabled={uploadingFile}
-                      className="hidden"
-                      onChange={(e) => {
-                        if (e.target.files?.length) {
-                          handleUploadFiles(e.target.files, true);
-                          e.target.value = "";
-                        }
-                      }}
-                    />
-                  </label>
-                  {uploadingFile && uploadProgress && (
-                    <div className="mt-2">
-                      <UploadProgressView progress={uploadProgress} />
-                    </div>
-                  )}
-                  {handoffUploadedDocs.length > 0 && (
-                    <div className="mt-1.5 flex flex-wrap gap-1">
-                      {handoffUploadedDocs.map((d) => (
-                        <span
-                          key={d.id}
-                          className="inline-flex items-center gap-1 rounded bg-[#e7f3f8] px-2 py-0.5 text-[11px] font-medium text-[#1d6b9c] dark:bg-[#1e3547] dark:text-[#79bdea]"
-                        >
-                          <FileText className="h-3 w-3" />
-                          {d.name}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setHandoffUploadedDocs((prev) =>
-                                prev.filter((item) => item.id !== d.id)
-                              )
-                            }
-                            className="ml-0.5 hover:text-[#e03e3e]"
-                          >
-                            <X className="h-2.5 w-2.5" />
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"
@@ -1775,7 +1704,7 @@ export function TaskModal({
                   e.stopPropagation();
                   setIsDraggingFile(false);
                   if (e.dataTransfer.files?.length) {
-                    handleUploadFiles(e.dataTransfer.files, false);
+                    handleUploadFiles(e.dataTransfer.files);
                   }
                 }}
                 onClick={() => {
@@ -1795,7 +1724,7 @@ export function TaskModal({
                   className="hidden"
                   onChange={(e) => {
                     if (e.target.files?.length) {
-                      handleUploadFiles(e.target.files, false);
+                      handleUploadFiles(e.target.files);
                       e.target.value = "";
                     }
                   }}
