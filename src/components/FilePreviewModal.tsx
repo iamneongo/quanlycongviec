@@ -7,6 +7,7 @@ import { DocumentItem } from "@/types/board";
 interface FilePreviewModalProps {
   doc: DocumentItem | null;
   onClose: () => void;
+  zIndex?: number;
 }
 
 function getFileExtension(name: string, url: string): string {
@@ -18,6 +19,7 @@ function getFileExtension(name: string, url: string): string {
 export default function FilePreviewModal({
   doc,
   onClose,
+  zIndex = 90,
 }: FilePreviewModalProps) {
   const [textContent, setTextContent] = useState<string | null>(null);
   const [textError, setTextError] = useState(false);
@@ -62,7 +64,11 @@ export default function FilePreviewModal({
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[1px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Xem trước: ${doc.name}`}
+      style={{ zIndex }}
+      className="fixed inset-0 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[1px]"
       onClick={onClose}
     >
       <div
@@ -107,6 +113,7 @@ export default function FilePreviewModal({
             </a>
             <button
               type="button"
+              aria-label="Đóng xem trước"
               onClick={onClose}
               className="rounded-lg p-1.5 text-[var(--notion-muted)] hover:bg-[var(--notion-hover)] hover:text-[var(--foreground)]"
             >

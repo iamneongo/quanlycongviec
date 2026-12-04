@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Check, FileText, Loader2, Paperclip, Send, X } from "lucide-react";
 import { QuickAttachment, QuickConversation, QuickMessage, QuickTask } from "@/types/quickTask";
 import { useWorkspace } from "@/components/WorkspaceProvider";
+import FilePreviewModal from "@/components/FilePreviewModal";
+import type { DocumentItem } from "@/types/board";
 
 function mergeMessages(current: QuickMessage[], incoming: QuickMessage[]) {
   const messages=new Map(current.map(message=>[message.id,message]));
@@ -32,6 +34,7 @@ export default function QuickTaskConversation({taskId,onClose,onRead,onToggle}:{
   const [error,setError]=useState("");
   const [body,setBody]=useState("");
   const [files,setFiles]=useState<QuickAttachment[]>([]);
+  const [previewDoc,setPreviewDoc]=useState<DocumentItem|null>(null);
   const [sending,setSending]=useState(false);
   const [uploading,setUploading]=useState<{name:string;percent:number;processing:boolean}|null>(null);
   const [loadingOlder,setLoadingOlder]=useState(false);
@@ -60,6 +63,7 @@ export default function QuickTaskConversation({taskId,onClose,onRead,onToggle}:{
   },[]);
   useEffect(()=>{
     const handleKey=(event:KeyboardEvent)=>{
+      if(previewDoc)return;
       if(event.key==="Escape"){event.preventDefault();void requestClose();}
       if(event.key==="Tab"){
         const nodes=panelRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],textarea:not([disabled]),input:not([disabled]):not([type="file"])');
@@ -69,7 +73,7 @@ export default function QuickTaskConversation({taskId,onClose,onRead,onToggle}:{
       }
     };
     document.addEventListener("keydown",handleKey);return()=>document.removeEventListener("keydown",handleKey);
-  },[requestClose]);
+  },[requestClose,previewDoc]);
 
   useEffect(()=>{
     const controller=new AbortController();let fetching=false;
@@ -122,7 +126,7 @@ export default function QuickTaskConversation({taskId,onClose,onRead,onToggle}:{
     catch(e){if(live.current)setError(e instanceof Error?e.message:"Không tải được tài liệu.");}finally{if(live.current){setUploading(null);if(fileRef.current)fileRef.current.value="";}}
   };
   const task=conversation?.task;
-  return <div className="fixed inset-0 z-[110] flex justify-end bg-black/25" onClick={()=>void requestClose()}>
+  return <><div inert={previewDoc ? true : undefined} className="fixed inset-0 z-[110] flex justify-end bg-black/25" onClick={()=>void requestClose()}>
     <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="quick-conversation-title" onClick={e=>e.stopPropagation()} className="flex h-full w-full max-w-[540px] flex-col bg-[var(--background)] shadow-xl outline-none">
       <div className="flex items-start justify-between gap-3 border-b border-[var(--notion-border)] px-5 py-4">
         <div className="min-w-0"><h2 id="quick-conversation-title" className="break-words text-[17px] font-semibold">{task?.title??"Trao đổi việc nhanh"}</h2>{task&&<><p className="mt-1 text-[12px] text-[var(--notion-muted)]">{task.creatorName} → {(task.assignees??[{name:task.assigneeName}]).map(user=>user.name).join(", ")}</p><p className="mt-1 text-[11px] text-[var(--notion-muted)]">{task.completedAt?"Đã xong":"Cần xử lý"}{task.dueDate?` · Hạn ${task.dueDate.split("-").reverse().join("/")}`:""}</p></>}</div>
@@ -139,7 +143,7 @@ export default function QuickTaskConversation({taskId,onClose,onRead,onToggle}:{
           <p className="mb-1 text-[11px] text-[var(--notion-muted)]">{message.senderName} · {new Date(message.createdAt).toLocaleString("vi-VN",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}</p>
           <div className={`rounded-lg px-3 py-2 text-[13px] ${message.senderId===currentUser?.id?"bg-[var(--notion-hover)]":"border border-[var(--notion-border)]"}`}>
             {message.body&&<p className="whitespace-pre-wrap break-words">{message.body}</p>}
-            {message.attachments.map((file,index)=><a key={`${file.url}-${index}`} href={file.url} target="_blank" rel="noopener noreferrer" className="mt-1 flex items-start gap-2 break-all text-[#2383e2] underline underline-offset-2"><FileText className="mt-0.5 h-3.5 w-3.5 shrink-0" />{file.name}</a>)}
+            {message.attachments.map((file,index)=><button key={`${file.url}-${index}`} type="button" title="Xem trước tài liệu" onClick={()=>setPreviewDoc({...file,id:`${message.id}-${index}`,uploadedBy:message.senderName,uploadedAt:message.createdAt})} className="mt-1 flex max-w-full items-start gap-2 break-all text-left text-[#2383e2] underline underline-offset-2"><FileText className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span className="min-w-0">{file.name}</span></button>)}
           </div>
         </article>)}
       </div>
@@ -150,5 +154,5 @@ export default function QuickTaskConversation({taskId,onClose,onRead,onToggle}:{
         <div className="flex items-center justify-between gap-2"><input ref={fileRef} type="file" multiple className="hidden" onChange={e=>void upload(e.target.files)} /><button type="button" disabled={!task||sending||Boolean(uploading)} onClick={()=>fileRef.current?.click()} className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-[12px] hover:bg-[var(--notion-hover)] disabled:opacity-50"><Paperclip className="h-3.5 w-3.5" />Đính kèm</button><span className="hidden text-[10px] text-[var(--notion-muted)] sm:inline">Enter gửi · Shift+Enter xuống dòng</span><button type="submit" disabled={!task||sending||Boolean(uploading)||(!body.trim()&&!files.length)} className="inline-flex items-center gap-1.5 rounded-md bg-[#2383e2] px-3 py-1.5 text-[12px] font-medium text-white disabled:opacity-50">{sending?<Loader2 className="h-3.5 w-3.5 animate-spin" />:<Send className="h-3.5 w-3.5" />}Gửi</button></div>
       </form>
     </div>
-  </div>;
+  </div><FilePreviewModal key={previewDoc?.id??"closed"} doc={previewDoc} onClose={()=>setPreviewDoc(null)} zIndex={120} /></>;
 }
