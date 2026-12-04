@@ -404,8 +404,10 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const activeRoute: "board" | "staff" | "departments" | "reports" | "notifications" =
-    pathname.startsWith("/notifications")
+  const activeRoute: "board" | "staff" | "departments" | "reports" | "notifications" | "quick-tasks" =
+    pathname.startsWith("/quick-tasks")
+      ? "quick-tasks"
+      : pathname.startsWith("/notifications")
       ? "notifications"
       : pathname.startsWith("/reports")
       ? "reports"
@@ -534,6 +536,11 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           onMarkNotificationRead={(id) => void markNotificationRead(id)}
           onMarkAllNotificationsRead={() => void markAllNotificationsRead()}
           onOpenNotification={(n) => {
+            if (!n.boardId && n.taskId?.startsWith("quick-")) {
+              router.push(`/quick-tasks?task=${encodeURIComponent(n.taskId)}`);
+              window.dispatchEvent(new CustomEvent("open-quick-task", { detail: n.taskId }));
+              return;
+            }
             const board = boards.find((item) => item.id === n.boardId);
             const task = board?.tasks.find((item) => item.id === n.taskId);
             if (board && task) {
@@ -558,7 +565,10 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             void markNotificationRead(toastNotif.id);
             const target = toastNotif;
             setToastNotif(null);
-            if (target.boardId) {
+            if (!target.boardId && target.taskId?.startsWith("quick-")) {
+              router.push(`/quick-tasks?task=${encodeURIComponent(target.taskId)}`);
+              window.dispatchEvent(new CustomEvent("open-quick-task", { detail: target.taskId }));
+            } else if (target.boardId) {
               setActiveBoardId(target.boardId);
               const query = target.taskId
                 ? `/?board=${encodeURIComponent(target.boardId)}&task=${encodeURIComponent(target.taskId)}`

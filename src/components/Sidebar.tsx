@@ -9,6 +9,7 @@ import {
   LogIn,
   LogOut,
   Users,
+  Zap,
 } from "lucide-react";
 import { AppNotification, Board, CreateBoardInput, Department, StaffUser } from "@/types/board";
 import { ROLE_META } from "@/data/initialData";
@@ -20,7 +21,7 @@ interface SidebarProps {
   boards: Board[];
   departments: Department[];
   activeBoardId: string;
-  activeRoute?: "board" | "staff" | "departments" | "reports" | "notifications";
+  activeRoute?: "board" | "staff" | "departments" | "reports" | "notifications" | "quick-tasks";
   collapsed: boolean;
   currentUser: StaffUser | null;
   staffCount: number;
@@ -81,6 +82,8 @@ export function Sidebar({
           <ChevronsLeft className="h-4 w-4" />
         </button>
       </div>
+
+      <Link href="/quick-tasks" className={`mx-2 mt-2 flex items-center gap-2 rounded-md px-3 py-2 text-[13px] font-medium ${activeRoute === "quick-tasks" ? "bg-[var(--notion-hover)] text-[var(--foreground)]" : "hover:bg-[var(--notion-hover)]"}`}><Zap className="h-4 w-4 text-[#d9730d]" />Việc nhanh</Link>
 
       <BoardGroups boards={boards} departments={departments} activeBoardId={activeRoute === "board" ? activeBoardId : undefined} onSelect={onSelectBoard} onCreate={onCreateProject} onDelete={onDeleteBoard} />
 

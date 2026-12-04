@@ -1,0 +1,35 @@
+import { NextResponse } from "next/server";
+import { requireUser } from "@/lib/apiAuth";
+import { createQuickTask, listQuickTasks, QuickTaskError, updateQuickTask } from "@/lib/quickTasks";
+
+function failure(error: unknown) {
+  if (error instanceof QuickTaskError) return NextResponse.json({error:error.message},{status:error.status});
+  if (error instanceof SyntaxError) return NextResponse.json({error:"Dữ liệu không hợp lệ."},{status:400});
+  console.error("Quick tasks error:",error);
+  return NextResponse.json({error:"Không thể xử lý việc nhanh. Vui lòng thử lại."},{status:500});
+}
+
+export async function GET(request: Request) {
+  try { const auth=await requireUser(); if(auth.error) return auth.error;
+    return NextResponse.json(await listQuickTasks(auth.user,new URL(request.url).searchParams));
+  } catch(error) {return failure(error);}
+}
+
+export async function POST(request: Request) {
+  try { const auth=await requireUser(); if(auth.error) return auth.error;
+    const body=await request.json();
+    if (!body || typeof body.id!=="string" || !/^quick-[0-9a-f-]{36}$/.test(body.id) || typeof body.title!=="string" || !body.title.trim() || body.title.trim().length>500 || typeof body.assigneeId!=="string" || !body.assigneeId ||
+      (body.dueDate && (typeof body.dueDate!=="string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.dueDate) || Number.isNaN(Date.parse(body.dueDate)) || new Date(body.dueDate).toISOString().slice(0,10)!==body.dueDate))) {
+      return NextResponse.json({error:"Nhập nội dung việc (tối đa 500 ký tự), người nhận và ngày hợp lệ."},{status:400});
+    }
+    return NextResponse.json({task:await createQuickTask(auth.user,{id:body.id,title:body.title.trim(),assigneeId:body.assigneeId,dueDate:body.dueDate})},{status:201});
+  } catch(error) {return failure(error);}
+}
+
+export async function PATCH(request: Request) {
+  try { const auth=await requireUser(); if(auth.error) return auth.error;
+    const body=await request.json();
+    if (!body || typeof body.id!=="string" || !["done","reopen","convert"].includes(body.action) || (body.action==="convert" && typeof body.boardId!=="string")) return NextResponse.json({error:"Thao tác không hợp lệ."},{status:400});
+    return NextResponse.json({task:await updateQuickTask(auth.user,body.id,body.action,body.boardId)});
+  } catch(error) {return failure(error);}
+}

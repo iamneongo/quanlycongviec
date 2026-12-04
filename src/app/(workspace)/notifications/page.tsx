@@ -333,6 +333,7 @@ export default function NotificationsPage() {
                     {selectedNotification.message}
                   </div>
 
+                  {!selectedNotification.boardId && selectedNotification.taskId?.startsWith("quick-") && <Link href={`/quick-tasks?task=${encodeURIComponent(selectedNotification.taskId)}`} className="inline-flex items-center gap-2 rounded-lg bg-[#2383e2] px-3 py-2 text-[13px] text-white">Mở việc nhanh <ArrowRight className="h-3.5 w-3.5" /></Link>}
                   {/* Related Project & Task Card */}
                   {relatedContext && (
                     <div className="rounded-xl border border-[var(--notion-border)] bg-[var(--background)] p-4 space-y-3">

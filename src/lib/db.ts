@@ -18,7 +18,7 @@ declare global {
   var __pgPool: Pool | undefined;
 }
 
-function getPool(): Pool {
+export function getPool(): Pool {
   if (!process.env.DATABASE_URL) {
     throw new Error("DATABASE_URL is not configured in environment variables.");
   }
@@ -33,7 +33,7 @@ function getPool(): Pool {
   return globalThis.__pgPool;
 }
 
-async function createTables(client: PoolClient) {
+export async function createTables(client: PoolClient) {
   await client.query(`
     CREATE TABLE IF NOT EXISTS departments (
       id TEXT PRIMARY KEY,
