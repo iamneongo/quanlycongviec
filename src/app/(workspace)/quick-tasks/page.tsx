@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, Loader2, Menu, Search, Zap } from "lucide-react";
+import { Check, Loader2, Menu, MessageCircle, Search, Zap } from "lucide-react";
 import { useWorkspace } from "@/components/WorkspaceProvider";
+import QuickTaskConversation from "@/components/QuickTaskConversation";
 import CustomSelect from "@/components/CustomSelect";
 import { QuickTask, QuickTaskList } from "@/types/quickTask";
 
@@ -21,6 +22,7 @@ export default function QuickTasksPage() {
   const [query,setQuery]=useState("");
   const [page,setPage]=useState(0);
   const [focusId,setFocusId]=useState<string|null>(()=>typeof window==="undefined"?null:new URLSearchParams(window.location.search).get("task"));
+  const [conversationId,setConversationId]=useState<string|null>(()=>typeof window==="undefined"?null:new URLSearchParams(window.location.search).get("task"));
   const [data,setData]=useState<QuickTaskList>({tasks:[],total:0,openCount:0});
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
@@ -37,7 +39,7 @@ export default function QuickTasksPage() {
   const loadedFilter=useRef("");
   const reload=useCallback(()=>setVersion((n)=>n+1),[]);
 
-  useEffect(()=>{const open=(event:Event)=>{setFocusId((event as CustomEvent<string>).detail);setPage(0);};window.addEventListener("open-quick-task",open);return()=>window.removeEventListener("open-quick-task",open);},[]);
+  useEffect(()=>{const open=(event:Event)=>{setFocusId((event as CustomEvent<string>).detail);setConversationId((event as CustomEvent<string>).detail);setPage(0);};window.addEventListener("open-quick-task",open);return()=>window.removeEventListener("open-quick-task",open);},[]);
   useEffect(()=>{
     const controller=new AbortController();
     const timer=setTimeout(async()=>{
@@ -77,6 +79,7 @@ export default function QuickTasksPage() {
       if(action==="convert"){setConverting(null);await refreshWorkspace();}
       if(focusId)setFocusId(null);
       reload();
+      return result.task as QuickTask;
     }catch(e){setError(e instanceof Error?e.message:"Không cập nhật được việc.");}finally{inFlight.current.delete(task.id);setPending(new Set(inFlight.current));}
   };
   const changeView=(next:"mine"|"sent")=>{setView(next);setPage(0);setFocusId(null);};
@@ -109,7 +112,8 @@ export default function QuickTasksPage() {
       {loading?<div role="status" className="py-8 text-center text-[13px] text-[var(--notion-muted)]">Đang tải việc…</div>:data.tasks.length===0?<div className="py-10 text-center"><Check className="mx-auto h-6 w-6 text-[var(--notion-muted)]" /><p className="mt-2 text-[14px] font-medium">{focusId?"Việc không còn trong danh sách này":query?"Không tìm thấy việc phù hợp":status==="done"?"Chưa có việc đã xong":"Không có việc cần xử lý"}</p><p className="mt-1 text-[12px] text-[var(--notion-muted)]">{focusId?"Việc có thể đã chuyển vào bảng hoặc bạn không có quyền xem.":"Nhập một việc ở trên để bắt đầu."}</p></div>:<ul className="divide-y divide-[var(--notion-border)]">{data.tasks.map(task=><li key={task.id} className="py-3">
         <div className="flex items-start gap-3">
           <button type="button" aria-label={task.completedAt?`Mở lại: ${task.title}`:`Xong: ${task.title}`} title={task.completedAt?"Mở lại việc":"Bấm để hoàn thành ngay"} disabled={pending.has(task.id)||Boolean(task.convertedTaskId)} onClick={()=>void act(task,task.completedAt?"reopen":"done")} className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--notion-border)] hover:border-[#2383e2] hover:text-[#2383e2] disabled:opacity-50 ${task.completedAt?"bg-[var(--notion-hover)]":""}`}>{pending.has(task.id)?<Loader2 className="h-3.5 w-3.5 animate-spin" />:<Check className="h-3.5 w-3.5" />}</button>
-          <div className="min-w-0 flex-1"><p className={`break-words text-[14px] ${task.completedAt?"text-[var(--notion-muted)] line-through":""}`}>{task.title}</p><p className="mt-0.5 text-[11px] text-[var(--notion-muted)]">{view==="sent"?`Giao cho ${task.assigneeName}`:`Từ ${task.creatorName}`}{task.dueDate&&<span className={!task.completedAt&&task.dueDate<dayKey()?"ml-2 text-red-600":"ml-2"}>Hạn {task.dueDate.split("-").reverse().join("/")}</span>}{task.completedAt&&<span className="ml-2">Xong {new Date(task.completedAt).toLocaleDateString("vi-VN")}</span>}</p>
+          <div className="min-w-0 flex-1"><button type="button" onClick={()=>setConversationId(task.id)} title="Mở trao đổi việc nhanh" className={`block w-full break-words text-left text-[14px] hover:text-[#2383e2] hover:underline ${task.completedAt?"text-[var(--notion-muted)] line-through":""}`}>{task.title}</button><p className="mt-0.5 text-[11px] text-[var(--notion-muted)]">{view==="sent"?`Giao cho ${task.assigneeName}`:`Từ ${task.creatorName}`}{task.dueDate&&<span className={!task.completedAt&&task.dueDate<dayKey()?"ml-2 text-red-600":"ml-2"}>Hạn {task.dueDate.split("-").reverse().join("/")}</span>}{task.completedAt&&<span className="ml-2">Xong {new Date(task.completedAt).toLocaleDateString("vi-VN")}</span>}</p>
+            <button type="button" onClick={()=>setConversationId(task.id)} aria-label={`Trao đổi: ${task.title}${task.unreadCount ? `, ${task.unreadCount} tin chưa đọc` : ""}`} className="mt-1 inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] text-[var(--notion-muted)] hover:bg-[var(--notion-hover)] hover:text-[#2383e2]"><MessageCircle className="h-3 w-3" />{task.messageCount ? task.messageCount : "Trao đổi"}{Boolean(task.unreadCount)&&<span className="rounded bg-[#2383e2] px-1.5 text-white">{task.unreadCount} mới</span>}</button>
             {task.convertedTaskId?<Link href={`/?board=${encodeURIComponent(task.convertedBoardId!)}&task=${encodeURIComponent(task.convertedTaskId)}`} className="text-[12px] text-[#2383e2]">Mở công việc trong bảng</Link>:task.creatorId===currentUser?.id&&<details className="mt-1 text-[11px] text-[var(--notion-muted)]"><summary className="w-fit cursor-pointer">Tùy chọn</summary><button type="button" onClick={()=>{setConverting(task.id);setTargetBoard(boards[0]?.id??"");}} className="py-1 text-[#2383e2]">Chuyển vào bảng…</button></details>}
             {converting===task.id&&<div className="mt-2 flex flex-wrap gap-2"><select aria-label="Bảng nhận việc nhanh" value={targetBoard} onChange={e=>setTargetBoard(e.target.value)} className="max-w-full rounded border border-[var(--notion-border)] bg-[var(--background)] p-1 text-[12px]">{boards.map(b=><option key={b.id} value={b.id}>{b.title}</option>)}</select><button type="button" disabled={!targetBoard||pending.has(task.id)} onClick={async()=>{if(await confirm({title:"Chuyển việc vào bảng?",description:"Việc sẽ rời danh sách Việc nhanh và trở thành task trong bảng đã chọn.",confirmText:"Chuyển vào bảng",variant:"primary"}))void act(task,"convert",targetBoard);}} className="text-[12px] text-[#2383e2]">Chuyển</button><button type="button" onClick={()=>setConverting(null)} className="text-[12px]">Hủy</button></div>}
           </div>
@@ -118,5 +122,6 @@ export default function QuickTasksPage() {
       </li>)}</ul>}
       {data.total>30&&<div className="mt-3 flex items-center justify-between text-[12px]"><button type="button" disabled={page===0||loading} onClick={()=>setPage(p=>p-1)} className="disabled:opacity-40">Trang trước</button><span>{page+1} / {Math.ceil(data.total/30)}</span><button type="button" disabled={(page+1)*30>=data.total||loading} onClick={()=>setPage(p=>p+1)} className="disabled:opacity-40">Trang sau</button></div>}
     </div>
+    {conversationId&&<QuickTaskConversation key={conversationId} taskId={conversationId} onClose={()=>{setConversationId(null);reload();}} onRead={reload} onToggle={task=>act(task,task.completedAt?"reopen":"done")} />}
   </main>;
 }

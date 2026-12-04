@@ -21,6 +21,7 @@ const TYPE_META: Record<
   NotificationType,
   { icon: string; label: string; badge: string }
 > = {
+  quick_message: { icon: "💬", label: "Trao đổi việc nhanh", badge: "bg-[#e7f3f8] text-[#1d6b9c]" },
   assigned: {
     icon: "📌",
     label: "Giao việc",

@@ -163,6 +163,7 @@ export interface Board {
 }
 
 export type NotificationType =
+  | "quick_message"
   | "assigned"
   | "handoff"
   | "revision"

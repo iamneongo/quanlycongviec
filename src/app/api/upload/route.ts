@@ -6,6 +6,8 @@ import fs from "fs/promises";
 import path from "path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { checkQuickParticipant } from "@/lib/quickMessages";
+import { QuickTaskError } from "@/lib/quickTasks";
 import { requireUser } from "@/lib/apiAuth";
 
 function inferType(filename: string): "pdf" | "doc" | "sheet" | "file" {
@@ -22,6 +24,8 @@ export async function POST(request: Request) {
   try {
     const auth = await requireUser();
     if (auth.error) return auth.error;
+    const quickTaskId = new URL(request.url).searchParams.get("quickTaskId");
+    if (quickTaskId) await checkQuickParticipant(auth.user.id, quickTaskId);
     const contentType = request.headers.get("content-type") ?? "";
     if (!contentType.toLowerCase().startsWith("multipart/form-data") || !request.body) {
       return NextResponse.json(
@@ -80,6 +84,7 @@ export async function POST(request: Request) {
       { status: 201 }
     );
   } catch (err) {
+    if (err instanceof QuickTaskError) return NextResponse.json({ error: err.message }, { status: err.status });
     if (writePromise) await writePromise.catch(() => {});
     if (destPath) await fs.rm(destPath, { force: true }).catch(() => {});
     console.error("POST /api/upload error:", err);

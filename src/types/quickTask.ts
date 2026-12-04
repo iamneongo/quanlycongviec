@@ -1,4 +1,6 @@
 export interface QuickTask {
+  messageCount?: number;
+  unreadCount?: number;
   id: string;
   title: string;
   creatorId: string;
@@ -10,6 +12,30 @@ export interface QuickTask {
   createdAt: string;
   convertedBoardId: string | null;
   convertedTaskId: string | null;
+}
+
+export interface QuickAttachment {
+  name: string;
+  url: string;
+  size: number;
+  type: "pdf" | "doc" | "sheet" | "file";
+}
+
+export interface QuickMessage {
+  id: string;
+  seq: string;
+  taskId: string;
+  senderId: string;
+  senderName: string;
+  body: string;
+  attachments: QuickAttachment[];
+  createdAt: string;
+}
+
+export interface QuickConversation {
+  task: QuickTask;
+  messages: QuickMessage[];
+  hasMore: boolean;
 }
 
 export interface QuickTaskList {

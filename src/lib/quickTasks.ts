@@ -8,7 +8,19 @@ export class QuickTaskError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
 
+let quickSchemaReady: Promise<void> | undefined;
+
 export async function ensureQuickTasks(client: PoolClient) {
+  if (!quickSchemaReady) {
+    quickSchemaReady = initializeQuickTasks(client).catch((error) => {
+      quickSchemaReady = undefined;
+      throw error;
+    });
+  }
+  await quickSchemaReady;
+}
+
+async function initializeQuickTasks(client: PoolClient) {
   await createTables(client);
   await client.query(`CREATE TABLE IF NOT EXISTS quick_tasks (
     id TEXT PRIMARY KEY, title TEXT NOT NULL,
@@ -17,7 +29,19 @@ export async function ensureQuickTasks(client: PoolClient) {
     history JSONB NOT NULL DEFAULT '[]'::jsonb, converted_board_id TEXT, converted_task_id TEXT
   );
   CREATE INDEX IF NOT EXISTS quick_tasks_assignee_idx ON quick_tasks(assignee_id, created_at DESC);
-  CREATE INDEX IF NOT EXISTS quick_tasks_creator_idx ON quick_tasks(creator_id, created_at DESC);`);
+  CREATE INDEX IF NOT EXISTS quick_tasks_creator_idx ON quick_tasks(creator_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS quick_task_messages (
+    id TEXT PRIMARY KEY, seq BIGSERIAL UNIQUE NOT NULL,
+    task_id TEXT NOT NULL REFERENCES quick_tasks(id) ON DELETE CASCADE,
+    sender_id TEXT NOT NULL REFERENCES users(id), body TEXT NOT NULL DEFAULT '',
+    attachments JSONB NOT NULL DEFAULT '[]'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS quick_messages_task_seq_idx ON quick_task_messages(task_id,seq);
+  CREATE TABLE IF NOT EXISTS quick_task_reads (
+    task_id TEXT NOT NULL REFERENCES quick_tasks(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    last_read_seq BIGINT NOT NULL DEFAULT 0, PRIMARY KEY(task_id,user_id)
+  );`);
 }
 
 const selectTask = `SELECT q.id, q.title, q.creator_id AS "creatorId", c.name AS "creatorName",
@@ -28,6 +52,16 @@ const selectTask = `SELECT q.id, q.title, q.creator_id AS "creatorId", c.name AS
 
 async function readTask(client: PoolClient, id: string): Promise<QuickTask> {
   return (await client.query<QuickTask>(`${selectTask} WHERE q.id=$1`, [id])).rows[0];
+}
+
+async function withMessageCounts(client: PoolClient, tasks: QuickTask[], actorId: string) {
+  if (!tasks.length) return tasks;
+  const result=await client.query<{task_id:string;total:string;unread:string}>(`SELECT m.task_id,count(*) AS total,
+    count(*) FILTER(WHERE m.sender_id<>$2 AND m.seq>COALESCE(r.last_read_seq,0)) AS unread
+    FROM quick_task_messages m LEFT JOIN quick_task_reads r ON r.task_id=m.task_id AND r.user_id=$2
+    WHERE m.task_id=ANY($1::text[]) GROUP BY m.task_id`,[tasks.map(t=>t.id),actorId]);
+  const counts=new Map(result.rows.map(row=>[row.task_id,row]));
+  return tasks.map(task=>({...task,messageCount:Number(counts.get(task.id)?.total??0),unreadCount:Number(counts.get(task.id)?.unread??0)}));
 }
 
 async function notify(client: PoolClient, recipient: string, actor: StaffUser, task: QuickTask, completed: boolean) {
@@ -51,13 +85,13 @@ export async function listQuickTasks(actor: StaffUser, params: URLSearchParams):
     const focusedId = params.get("id");
     if (focusedId) {
       const tasks = await client.query<QuickTask>(`${selectTask} WHERE q.id=$1 AND (q.creator_id=$2 OR q.assignee_id=$2)`, [focusedId,actor.id]);
-      return { tasks:tasks.rows,total:tasks.rows.length,openCount:0 };
+      return { tasks:await withMessageCounts(client,tasks.rows,actor.id),total:tasks.rows.length,openCount:0 };
     }
     const where = `${base} AND q.completed_at IS ${done ? "NOT " : ""}NULL AND ( $2='' OR q.title ILIKE '%' || $2 || '%')`;
     const tasks = await client.query<QuickTask>(`${selectTask} WHERE ${where} ORDER BY ${done ? "q.completed_at DESC," : ""} q.created_at DESC,q.id LIMIT 30 OFFSET $3`, [actor.id, search, Math.floor(page)*30]);
     const total = await client.query<{total:string}>(`SELECT count(*) AS total FROM quick_tasks q WHERE ${where}`, [actor.id, search]);
     const count = await client.query<{total:string}>(`SELECT count(*) AS total FROM quick_tasks q WHERE ${base} AND q.completed_at IS NULL`, [actor.id]);
-    return { tasks: tasks.rows, total: Number(total.rows[0].total), openCount: Number(count.rows[0].total) };
+    return { tasks: await withMessageCounts(client,tasks.rows,actor.id), total: Number(total.rows[0].total), openCount: Number(count.rows[0].total) };
   } finally { client.release(); }
 }
 

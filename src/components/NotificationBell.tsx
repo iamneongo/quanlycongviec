@@ -15,6 +15,7 @@ interface NotificationBellProps {
 }
 
 const TYPE_ICON: Record<NotificationType, string> = {
+  quick_message: "💬",
   assigned: "📌",
   handoff: "➡️",
   revision: "↩️",
