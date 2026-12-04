@@ -45,6 +45,7 @@ import {
 } from "@/types/board";
 import { ConfirmOptions } from "@/components/ConfirmDialog";
 import CustomSelect from "@/components/CustomSelect";
+import HandoffHistory from "@/components/HandoffHistory";
 import FilePreviewModal from "@/components/FilePreviewModal";
 import TaskDescriptionEditor from "@/components/TaskDescriptionEditor";
 import { assigneeNames, holderNames } from "@/lib/assignees";
@@ -52,7 +53,6 @@ import { isTaskCreator } from "@/lib/taskPermissions";
 import { getInheritedDocuments } from "@/lib/handoffDocuments";
 import {
   formatDuration,
-  getStepDurations,
   getTaskDurations,
   getTaskRevisionCount,
 } from "@/lib/taskMetrics";
@@ -1654,101 +1654,7 @@ export function TaskModal({
               </form>
             )}
 
-            {/* Dynamic Handoff History List */}
-            {handoffs.length === 0 ? (
-              <p className="mt-2.5 text-[12px] text-[var(--notion-muted)]">
-                Chưa có lịch sử chuyển tiếp. Bấm <strong>Chuyển tiếp</strong> để giao cho nhân sự/phòng ban khác.
-              </p>
-            ) : (
-              <div className="mt-3 space-y-2">
-                {handoffs.map((h) => {
-                  const dept = deptMap.get(h.departmentId);
-                  const isActive = !h.completedAt;
-                  return (
-                    <div
-                      key={h.id}
-                      className={`rounded-lg border p-2.5 text-[12.5px] ${
-                        isActive
-                          ? "border-[#2383e2]/50 bg-[var(--background)] shadow-xs"
-                          : "border-[var(--notion-border)] bg-[var(--background)]/70 opacity-85"
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[11px] font-bold ${
-                              isActive
-                                ? "bg-[#2383e2] text-white"
-                                : "bg-[#edf3ec] text-[#2c6b41] dark:bg-[#1f3326] dark:text-[#6cc28a]"
-                            }`}
-                          >
-                            {h.stepCode}
-                          </span>
-                          <span className="font-semibold text-[var(--foreground)]">
-                            {assigneeNames(h).join(", ")}
-                          </span>
-                          {dept && (
-                            <span
-                              className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium ${TAG_COLOR_STYLES[dept.color]}`}
-                            >
-                              {dept.icon} {dept.name}
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[11px] text-[var(--notion-muted)]">
-                          {isActive
-                            ? h.acceptedAt
-                              ? "🔵 Đang xử lý"
-                              : "⏳ Chờ nhận"
-                            : "✅ Đã chuyển tiếp"}
-                        </span>
-                      </div>
-                      {h.kind === "revision" && (
-                        <span className="mt-1 inline-block rounded bg-[#fdebec] px-1.5 py-0.5 text-[10.5px] font-medium text-[#b83743]">
-                          ↩ Yêu cầu chỉnh sửa
-                        </span>
-                      )}
-                      {h.subtasks && h.id !== activeHandoff?.id && <div className="mt-2 text-[12px]"><p className="font-medium">Việc cần làm ({h.subtasks.filter(item=>item.completed).length}/{h.subtasks.length})</p><ul className="mt-1 space-y-1">{h.subtasks.map(item=><li key={item.id} className={item.completed?"text-[var(--notion-muted)] line-through":""}>{item.completed?"✓":"○"} {item.title}</li>)}</ul></div>}
-                      {h.note && (
-                        <p className="mt-1 text-[12px] text-[var(--foreground)]/85">
-                          {h.note}
-                        </p>
-                      )}
-                      {h.result && (
-                        <p className="mt-1 text-[11.5px] text-[#2c6b41]">
-                          <strong>Kết quả:</strong> {h.result}
-                        </p>
-                      )}
-                      {nowMs > 0 && (() => {
-                        const { waitMs, workMs } = getStepDurations(h, nowMs);
-                        return (
-                          <div className="mt-1 text-[10.5px] text-[var(--notion-muted)]">
-                            Chờ nhận {formatDuration(waitMs)}
-                            {h.acceptedAt ? ` · Giữ xử lý ${formatDuration(workMs)}` : ""}
-                          </div>
-                        );
-                      })()}
-                      {h.documents.length > 0 && (
-                        <div className="mt-1.5 flex flex-wrap gap-1.5">
-                          {h.documents.map((d) => (
-                            <a
-                              key={d.id}
-                              href={d.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded bg-[var(--notion-sidebar)] px-2 py-0.5 text-[11px] text-[#2383e2] hover:underline"
-                            >
-                              <FileText className="h-3 w-3" />
-                              {d.name}
-                            </a>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            <HandoffHistory handoffs={handoffs} departments={departments} nowMs={nowMs} completed={!!task.completedAt || task.columnId === columns[columns.length - 1]?.id} onPreview={setPreviewDoc} />
           </div>
 
             {/* Folder & Documents */}
