@@ -386,7 +386,6 @@ export function TaskModal({
   const [handoffAssignees, setHandoffAssignees] = useState<string[]>([]);
   const handoffAssignee=handoffAssignees[0]??"";
   const [assigneeDraft,setAssigneeDraft]=useState<string[]|null>(null);
-  const [handoffDeptId, setHandoffDeptId] = useState(defaultDepartmentId);
   const [handoffChecklist, setHandoffChecklist] = useState<Subtask[]>([]);
   const [handoffItemTitle,setHandoffItemTitle] = useState("");
   const [handoffResult, setHandoffResult] = useState("");
@@ -739,7 +738,7 @@ export function TaskModal({
       stepCode: nextCode,
       assignee: targetName,
       assignees: handoffAssignees,
-      departmentId: handoffDeptId || defaultDepartmentId || departments[0]?.id || "",
+      departmentId: activeUsers.find(user => user.name === targetName)?.departmentId || defaultDepartmentId || departments[0]?.id || "",
       note: "",
       subtasks: [...handoffChecklist,...(handoffItemTitle.trim()?[{id:createUniqueId("st"),title:handoffItemTitle.trim(),completed:false}]:[])].map(item=>({...item,completed:false})),
       documents: docs,
@@ -1342,7 +1341,6 @@ export function TaskModal({
                   onClick={() => {
                     if (!canPerformHandoffOrComplete) return;
                     setIsCompleting(false);
-                    setHandoffDeptId(defaultDepartmentId || departments[0]?.id || "");
                     setIsHandingOff((p) => !p);
                   }}
                   title={
@@ -1544,10 +1542,10 @@ export function TaskModal({
                 className="mt-3 space-y-2.5 rounded-lg border border-[var(--notion-border)] bg-[var(--background)] p-3 shadow-xs"
               >
                 <div className="text-[12px] font-semibold text-[var(--foreground)]">
-                  Chuyển việc sang người / phòng ban tiếp theo
+                  Chuyển việc sang người nhận tiếp theo
                 </div>
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div>
                   <CustomSelect
                     value={handoffAssignee}
                     title="Chọn một hoặc nhiều người nhận việc"
@@ -1561,7 +1559,7 @@ export function TaskModal({
                     emptyText="Chưa có nhân sự nào trong hệ thống"
                     onChange={()=>{}}
                     multipleValues={handoffAssignees}
-                    onMultiChange={names=>{setHandoffAssignees(names);const user=activeUsers.find(user=>user.name===names[0]);if(user?.departmentId)setHandoffDeptId(user.departmentId);}}
+                    onMultiChange={setHandoffAssignees}
                     options={[
                       ...activeUsers.map((u) => ({
                         value: u.name,
@@ -1569,18 +1567,6 @@ export function TaskModal({
                         description: u.title || undefined,
                       })),
                     ]}
-                    className="w-full py-1.5 text-[12.5px]"
-                  />
-                  <CustomSelect
-                    value={handoffDeptId}
-                    searchable
-                    searchPlaceholder="Tìm phòng ban..."
-                    placeholder="Chọn phòng ban..."
-                    onChange={(val) => setHandoffDeptId(val)}
-                    options={departments.map((d) => ({
-                      value: d.id,
-                      label: `${d.icon} ${d.name}`,
-                    }))}
                     className="w-full py-1.5 text-[12.5px]"
                   />
                 </div>
