@@ -44,7 +44,9 @@ export async function PUT(request: Request) {
     };
     if (!Array.isArray(body.departments) || !Array.isArray(body.boards) ||
         !Number.isSafeInteger(body.revision) || (body.revision ?? -1) < 0 ||
-        body.boards.some((board) => !board || !Array.isArray(board.tasks))) {
+        body.boards.some((board) => !board || !Array.isArray(board.tasks) ||
+          (board.kind !== undefined && !["construction", "department", "outsource"].includes(board.kind)) ||
+          (board.lifecycleStatus !== undefined && !["in_progress", "completed"].includes(board.lifecycleStatus)))) {
       return NextResponse.json(
         { error: "Dữ liệu không hợp lệ." },
         { status: 400 }

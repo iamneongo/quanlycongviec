@@ -13,6 +13,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   AppNotification,
   Board,
+  CreateBoardInput,
   Department,
   NotificationType,
   StaffUser,
@@ -35,11 +36,7 @@ interface WorkspaceContextValue {
   setDepartments: React.Dispatch<React.SetStateAction<Department[]>>;
   setUsers: React.Dispatch<React.SetStateAction<StaffUser[]>>;
   setCurrentUser: React.Dispatch<React.SetStateAction<StaffUser | null>>;
-  handleCreateProject: (input: {
-    title: string;
-    clientName?: string;
-    location?: string;
-  }) => void;
+  handleCreateProject: (input: CreateBoardInput) => void;
   handleDeleteBoard: (boardId: string) => void;
   handleLogout: () => Promise<void>;
   refreshWorkspace: () => Promise<void>;
@@ -235,15 +232,17 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   }, [fetchAll]);
 
   const handleCreateProject = useCallback(
-    (input: { title: string; clientName?: string; location?: string }) => {
+    (input: CreateBoardInput) => {
       const ts = Date.now();
       const defaultDeptId = departments[0]?.id ?? "";
       const newBoard: Board = {
         id: `board-${ts}`,
-        departmentId: defaultDeptId,
-        icon: "🏗️",
+        departmentId: input.departmentId || defaultDeptId,
+        kind: input.kind ?? "construction",
+        lifecycleStatus: input.lifecycleStatus ?? "in_progress",
+        icon: input.kind === "department" ? "🏢" : input.kind === "outsource" ? "🤝" : "🏗️",
         title: input.title,
-        description: "Quản lý công việc, tiến độ và hồ sơ của công trình.",
+        description: input.kind && input.kind !== "construction" ? "Quản lý công việc của nhóm." : "Quản lý công việc, tiến độ và hồ sơ của công trình.",
         clientName: input.clientName,
         location: input.location,
         projectStatus: "survey",
@@ -251,7 +250,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         columns: [
           { id: `col-${ts}-1`, title: "Chờ xử lý", color: "gray" },
           { id: `col-${ts}-2`, title: "Đang thực hiện", color: "blue" },
-          { id: `col-${ts}-3`, title: "Chờ duyệt CĐT", color: "amber" },
+          { id: `col-${ts}-3`, title: !input.kind || input.kind === "construction" ? "Chờ duyệt CĐT" : "Chờ duyệt", color: "amber" },
           { id: `col-${ts}-4`, title: "Hoàn thành", color: "green" },
         ],
         timelineSteps: [],
@@ -514,6 +513,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         )}
         <Sidebar
           boards={boards}
+          departments={departments}
           activeBoardId={activeBoardId}
           activeRoute={activeRoute}
           collapsed={sidebarCollapsed}

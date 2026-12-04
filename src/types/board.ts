@@ -134,7 +134,20 @@ export interface Column {
   color: ColumnColor;
 }
 
+export type BoardKind = "construction" | "department" | "outsource";
+export type BoardLifecycleStatus = "in_progress" | "completed";
+export interface CreateBoardInput {
+  title: string;
+  kind?: BoardKind;
+  lifecycleStatus?: BoardLifecycleStatus;
+  departmentId?: string;
+  clientName?: string;
+  location?: string;
+}
+
 export interface Board {
+  kind?: BoardKind;
+  lifecycleStatus?: BoardLifecycleStatus;
   id: string;
   departmentId: string;
   icon: string;

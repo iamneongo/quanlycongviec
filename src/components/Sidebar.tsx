@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import Link from "next/link";
 import {
   BarChart3,
@@ -8,16 +8,17 @@ import {
   ChevronsLeft,
   LogIn,
   LogOut,
-  Plus,
-  Trash2,
   Users,
 } from "lucide-react";
-import { AppNotification, Board, StaffUser } from "@/types/board";
-import { PROJECT_STATUS_META, ROLE_META } from "@/data/initialData";
+import { AppNotification, Board, CreateBoardInput, Department, StaffUser } from "@/types/board";
+import { ROLE_META } from "@/data/initialData";
 import NotificationBell from "@/components/NotificationBell";
+
+import BoardGroups from "@/components/BoardGroups";
 
 interface SidebarProps {
   boards: Board[];
+  departments: Department[];
   activeBoardId: string;
   activeRoute?: "board" | "staff" | "departments" | "reports" | "notifications";
   collapsed: boolean;
@@ -26,11 +27,7 @@ interface SidebarProps {
   departmentCount?: number;
   onToggleCollapse: () => void;
   onSelectBoard: (boardId: string) => void;
-  onCreateProject?: (input: {
-    title: string;
-    clientName?: string;
-    location?: string;
-  }) => void;
+  onCreateProject?: (input: CreateBoardInput) => void;
   onDeleteBoard?: (boardId: string) => void;
   onLogout: () => void;
   notifications?: AppNotification[];
@@ -41,6 +38,7 @@ interface SidebarProps {
 
 export function Sidebar({
   boards,
+  departments,
   activeBoardId,
   activeRoute = "board",
   collapsed,
@@ -57,30 +55,7 @@ export function Sidebar({
   onMarkAllNotificationsRead,
   onOpenNotification,
 }: SidebarProps) {
-  const [creatingProject, setCreatingProject] = useState(false);
-  const [newTitle, setNewTitle] = useState("");
-  const [newClient, setNewClient] = useState("");
-  const [newLocation, setNewLocation] = useState("");
-
   if (collapsed) return null;
-
-  const handleCreateProject = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = newTitle.trim();
-    if (!trimmed || !onCreateProject) {
-      setCreatingProject(false);
-      return;
-    }
-    onCreateProject({
-      title: trimmed,
-      clientName: newClient.trim() || undefined,
-      location: newLocation.trim() || undefined,
-    });
-    setNewTitle("");
-    setNewClient("");
-    setNewLocation("");
-    setCreatingProject(false);
-  };
 
   return (
     <aside
@@ -107,139 +82,7 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* Construction Projects List */}
-      <div className="mt-2 flex-1 overflow-y-auto px-2">
-        <div className="mb-1.5 flex items-center justify-between px-2 py-1">
-          <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--notion-muted)]">
-            <Building2 className="h-3 w-3" />
-            Công trình ({boards.length})
-          </span>
-          {onCreateProject && (
-            <button
-              type="button"
-              onClick={() => setCreatingProject((p) => !p)}
-              title="Thêm công trình mới"
-              className="rounded p-0.5 text-[var(--notion-muted)] hover:bg-[var(--notion-hover)] hover:text-[var(--foreground)]"
-            >
-              <Plus className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-
-        {creatingProject && (
-          <form
-            onSubmit={handleCreateProject}
-            className="mb-2.5 space-y-1.5 rounded-lg border border-[#2383e2]/50 bg-[var(--background)] p-2.5 shadow-xs"
-          >
-            <input
-              autoFocus
-              required
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="Tên công trình mới..."
-              className="w-full rounded border border-[var(--notion-border)] bg-transparent px-2 py-1 text-[12.5px] font-medium outline-none focus:border-[#2383e2]"
-            />
-            <input
-              value={newClient}
-              onChange={(e) => setNewClient(e.target.value)}
-              placeholder="Chủ đầu tư (tùy chọn)..."
-              className="w-full rounded border border-[var(--notion-border)] bg-transparent px-2 py-1 text-[12px] outline-none focus:border-[#2383e2]"
-            />
-            <input
-              value={newLocation}
-              onChange={(e) => setNewLocation(e.target.value)}
-              placeholder="Địa chỉ công trình (tùy chọn)..."
-              className="w-full rounded border border-[var(--notion-border)] bg-transparent px-2 py-1 text-[12px] outline-none focus:border-[#2383e2]"
-            />
-            <div className="flex justify-end gap-1 pt-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setCreatingProject(false);
-                  setNewTitle("");
-                  setNewClient("");
-                  setNewLocation("");
-                }}
-                className="rounded px-2 py-0.5 text-[11.5px] text-[var(--notion-muted)] hover:bg-[var(--notion-hover)]"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                className="rounded bg-[#2383e2] px-2.5 py-0.5 text-[11.5px] font-medium text-white hover:bg-[#1b6ec2]"
-              >
-                Tạo
-              </button>
-            </div>
-          </form>
-        )}
-
-        <div className="space-y-1">
-          {boards.map((board) => {
-            const active = activeRoute === "board" && board.id === activeBoardId;
-            const statusMeta =
-              PROJECT_STATUS_META[board.projectStatus ?? "design"];
-
-            return (
-              <div
-                key={board.id}
-                onClick={() => onSelectBoard(board.id)}
-                className={`group flex cursor-pointer items-start justify-between gap-2 rounded-lg px-2.5 py-2 transition-colors ${
-                  active
-                    ? "bg-[var(--notion-hover)] text-[var(--foreground)]"
-                    : "text-[var(--notion-muted)] hover:bg-[var(--notion-hover)] hover:text-[var(--foreground)]"
-                }`}
-              >
-                <div className="flex items-start gap-2 min-w-0">
-                  <span className="mt-0.5 text-[15px] leading-none">
-                    {board.icon}
-                  </span>
-                  <div className="min-w-0">
-                    <div
-                      className={`truncate text-[13px] ${
-                        active ? "font-semibold text-[var(--foreground)]" : "font-medium"
-                      }`}
-                    >
-                      {board.title}
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[var(--notion-muted)]">
-                      <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dot}`} />
-                      <span>{statusMeta.label}</span>
-                      <span>•</span>
-                      <span>{board.tasks.length} việc</span>
-                    </div>
-                  </div>
-                </div>
-
-                {onDeleteBoard && boards.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteBoard(board.id);
-                    }}
-                    title="Xóa công trình"
-                    className="mt-0.5 rounded p-0.5 text-[var(--notion-muted)] opacity-0 hover:text-[#e03e3e] group-hover:opacity-100"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {onCreateProject && !creatingProject && (
-          <button
-            type="button"
-            onClick={() => setCreatingProject(true)}
-            className="mt-2 flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] text-[var(--notion-muted)] hover:bg-[var(--notion-hover)] hover:text-[var(--foreground)]"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Thêm công trình mới
-          </button>
-        )}
-      </div>
+      <BoardGroups boards={boards} departments={departments} activeBoardId={activeRoute === "board" ? activeBoardId : undefined} onSelect={onSelectBoard} onCreate={onCreateProject} onDelete={onDeleteBoard} />
 
       {/* Bottom Utilities */}
       <div className="border-t border-[var(--notion-border)] p-2 space-y-1">
