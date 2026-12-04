@@ -1,16 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Loader2, Menu, MessageCircle, Search, Zap } from "lucide-react";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import QuickTaskConversation from "@/components/QuickTaskConversation";
 import CustomSelect from "@/components/CustomSelect";
 import { QuickTask, QuickTaskList } from "@/types/quickTask";
+import { useLinkedTaskSelection } from "@/lib/useLinkedTaskSelection";
 
 function dayKey(offset=0) { const date=new Date(); date.setDate(date.getDate()+offset); return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`; }
 
 export default function QuickTasksPage() {
+  return <Suspense fallback={<div className="p-6 text-sm text-[var(--notion-muted)]">Đang mở việc nhanh…</div>}><QuickTasksContent /></Suspense>;
+}
+
+function QuickTasksContent() {
   const {currentUser,users,sidebarCollapsed,setSidebarCollapsed,confirm}=useWorkspace();
   const [title,setTitle]=useState("");
   const [assignees,setAssignees]=useState<string[]|null>(null);
@@ -22,8 +27,8 @@ export default function QuickTasksPage() {
   const [status,setStatus]=useState<"open"|"done">("open");
   const [query,setQuery]=useState("");
   const [page,setPage]=useState(0);
-  const [focusId,setFocusId]=useState<string|null>(()=>typeof window==="undefined"?null:new URLSearchParams(window.location.search).get("task"));
-  const [conversationId,setConversationId]=useState<string|null>(()=>typeof window==="undefined"?null:new URLSearchParams(window.location.search).get("task"));
+  const [focusId,setFocusId]=useLinkedTaskSelection(false);
+  const [conversationId,setConversationId]=useLinkedTaskSelection();
   const [data,setData]=useState<QuickTaskList>({tasks:[],total:0,openCount:0});
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
@@ -38,7 +43,7 @@ export default function QuickTasksPage() {
   const loadedFilter=useRef("");
   const reload=useCallback(()=>setVersion((n)=>n+1),[]);
 
-  useEffect(()=>{const open=(event:Event)=>{setFocusId((event as CustomEvent<string>).detail);setConversationId((event as CustomEvent<string>).detail);setPage(0);};window.addEventListener("open-quick-task",open);return()=>window.removeEventListener("open-quick-task",open);},[]);
+  useEffect(()=>{const open=(event:Event)=>{setFocusId((event as CustomEvent<string>).detail);setConversationId((event as CustomEvent<string>).detail);setPage(0);};window.addEventListener("open-quick-task",open);return()=>window.removeEventListener("open-quick-task",open);},[setFocusId,setConversationId]);
   useEffect(()=>{
     const controller=new AbortController();
     const timer=setTimeout(async()=>{

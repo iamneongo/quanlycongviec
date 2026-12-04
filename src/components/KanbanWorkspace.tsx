@@ -58,6 +58,7 @@ import { useWorkspace } from "@/components/WorkspaceProvider";
 import { isTaskVisibleToUser } from "@/lib/taskMetrics";
 import { taskDescriptionPlainText } from "@/lib/taskDescription";
 import { isTaskCreator } from "@/lib/taskPermissions";
+import { useLinkedTaskSelection } from "@/lib/useLinkedTaskSelection";
 
 export function KanbanWorkspace() {
   const {
@@ -87,15 +88,12 @@ export function KanbanWorkspace() {
 
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [activeColumn, setActiveColumn] = useState<Column | null>(null);
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(() => {
-    if (typeof window === "undefined") return null;
-    return new URLSearchParams(window.location.search).get("task");
-  });
+  const [selectedTaskId, setSelectedTaskId] = useLinkedTaskSelection();
   React.useEffect(() => {
     const openTask = (event: Event) => setSelectedTaskId((event as CustomEvent<string>).detail);
     window.addEventListener("open-workspace-task", openTask);
     return () => window.removeEventListener("open-workspace-task", openTask);
-  }, []);
+  }, [setSelectedTaskId]);
   const [timelineTaskId, setTimelineTaskId] = useState<string | null>(null);
 
   const [isAddingColumn, setIsAddingColumn] = useState(false);
