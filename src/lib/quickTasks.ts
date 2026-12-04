@@ -77,6 +77,23 @@ async function notify(client: PoolClient, recipient: string, actor: StaffUser, t
     `${actor.name} ${completed ? "đã hoàn thành" : "đã giao cho bạn"}: ${task.title}`, task.id]);
 }
 
+// Reports need the whole current workload, not the paginated inbox. Members
+// receive only their assignments; admin can evaluate the company workload.
+export async function reportQuickTasks(actor: StaffUser, start: string, end: string): Promise<QuickTask[]> {
+  const client = await getPool().connect();
+  try {
+    await ensureQuickTasks(client);
+    const result = await client.query<QuickTask>(`${selectQuickTask}
+      WHERE q.converted_task_id IS NULL AND ($1::boolean OR $2=ANY(q.assignee_ids))
+      AND (q.completed_at IS NULL OR (q.completed_at >= $3::timestamptz AND q.completed_at < $4::timestamptz)
+        OR (q.created_at >= $3::timestamptz AND q.created_at < $4::timestamptz)
+        OR (q.due_date >= ($3::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::text
+          AND q.due_date < ($4::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::text))
+      ORDER BY q.created_at DESC,q.id`, [actor.role === "admin", actor.id, start, end]);
+    return result.rows;
+  } finally { client.release(); }
+}
+
 export async function listQuickTasks(actor: StaffUser, params: URLSearchParams): Promise<QuickTaskList> {
   const client = await getPool().connect();
   try {
