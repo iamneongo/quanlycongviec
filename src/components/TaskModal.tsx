@@ -1472,11 +1472,12 @@ export function TaskModal({
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <CustomSelect
                     value={handoffAssignee}
+                    title="Chọn một hoặc nhiều người nhận việc"
                     searchable
                     searchPlaceholder="Tìm người nhận việc..."
                     placeholder={
                       activeUsers.length > 0
-                        ? "Chọn người nhận việc..."
+                        ? "Chọn nhiều người nhận..."
                         : "Chưa có nhân sự trong hệ thống"
                     }
                     emptyText="Chưa có nhân sự nào trong hệ thống"
@@ -1505,6 +1506,10 @@ export function TaskModal({
                     className="w-full py-1.5 text-[12.5px]"
                   />
                 </div>
+                <p className="text-[11px] text-[var(--notion-muted)]">
+                  {handoffAssignees.length > 0 ? `Đã chọn ${handoffAssignees.length} người nhận. ` : "Có thể chọn nhiều người, kể cả từ 3 người trở lên. "}
+                  Mọi người nhận cùng công việc và tài liệu dùng chung.
+                </p>
                 {handoffs.length > 0 && (
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_170px]">
                     <input
