@@ -6,6 +6,7 @@ import {
   AlertCircle,
   ArrowRight,
   CalendarDays,
+  GitCompareArrows,
   ChevronLeft,
   ChevronRight,
   Clock3,
@@ -47,6 +48,7 @@ const LABELS = {
   quick: "Việc nhanh",
   done: "Hoàn thành",
 };
+type ReportTab = "calendar" | "work" | "people" | "handoff";
 type Filter =
   "all" | "open" | "overdue" | "waiting" | "doing" | "quick" | "done";
 const dm = (value: string) => `${value.slice(8, 10)}/${value.slice(5, 7)}`;
@@ -193,7 +195,7 @@ export default function ReportsDashboard({
   onOpenBoard,
   mobileNavigation,
 }: Props) {
-  const [tab, setTab] = useState<"calendar" | "people">("calendar");
+  const [tab, setTab] = useState<ReportTab>("calendar");
   const [person, setPerson] = useState("");
   const [boardId, setBoardId] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -207,7 +209,19 @@ export default function ReportsDashboard({
   const detailRef = useRef<HTMLElement>(null);
   const isAdmin = currentUser?.role === "admin";
   const effectivePerson = isAdmin ? person : (currentUser?.name ?? "");
-  const activeTab = isAdmin ? tab : "calendar";
+  const activeTab = !isAdmin && tab === "people" ? "calendar" : tab;
+  const tabs = [
+    { id: "calendar" as const, label: "Lịch công việc", icon: CalendarDays },
+    { id: "work" as const, label: "Việc đang giữ", icon: List },
+    ...(isAdmin
+      ? [{ id: "people" as const, label: "Khối lượng nhân sự", icon: Users }]
+      : []),
+    {
+      id: "handoff" as const,
+      label: "Thống kê bàn giao",
+      icon: GitCompareArrows,
+    },
+  ];
   const selected = days.includes(selectedDate)
     ? selectedDate
     : days.includes(today)
@@ -365,53 +379,51 @@ export default function ReportsDashboard({
             {effectivePerson ? personLabel(effectivePerson) : "Toàn đội ngũ"}
           </span>
         </div>
-        {isAdmin && (
-          <div
-            className={styles.tabs}
-            role="tablist"
-            aria-label="Chế độ báo cáo"
-          >
-            {(
-              [
-                { id: "calendar", label: "Lịch công việc", icon: CalendarDays },
-                { id: "people", label: "Khối lượng nhân sự", icon: Users },
-              ] as const
-            ).map((item) => (
-              <button
-                type="button"
-                key={item.id}
-                id={`report-tab-${item.id}`}
-                role="tab"
-                aria-controls={`report-panel-${item.id}`}
-                aria-selected={activeTab === item.id}
-                tabIndex={activeTab === item.id ? 0 : -1}
-                onClick={() => setTab(item.id)}
-                onKeyDown={(event) => {
-                  if (
-                    ["ArrowLeft", "ArrowRight", "Home", "End"].includes(
-                      event.key,
-                    )
-                  ) {
-                    event.preventDefault();
-                    const next =
-                      event.key === "Home"
-                        ? "calendar"
-                        : event.key === "End"
-                          ? "people"
-                          : activeTab === "calendar"
-                            ? "people"
-                            : "calendar";
-                    setTab(next);
-                    document.getElementById(`report-tab-${next}`)?.focus();
-                  }
-                }}
-              >
-                <item.icon size={16} />
-                {item.label}
-              </button>
-            ))}
-          </div>
-        )}
+        <div
+          className={styles.tabs}
+          role="tablist"
+          aria-label="Góc nhìn báo cáo"
+        >
+          {tabs.map((item, index) => (
+            <button
+              type="button"
+              key={item.id}
+              id={`report-tab-${item.id}`}
+              role="tab"
+              aria-controls={`report-panel-${item.id}`}
+              aria-selected={activeTab === item.id}
+              tabIndex={activeTab === item.id ? 0 : -1}
+              onClick={() => setTab(item.id)}
+              onKeyDown={(event) => {
+                if (
+                  !["ArrowLeft", "ArrowRight", "Home", "End"].includes(
+                    event.key,
+                  )
+                )
+                  return;
+                event.preventDefault();
+                const nextIndex =
+                  event.key === "Home"
+                    ? 0
+                    : event.key === "End"
+                      ? tabs.length - 1
+                      : (index +
+                          (event.key === "ArrowLeft" ? -1 : 1) +
+                          tabs.length) %
+                        tabs.length;
+                const next = tabs[nextIndex].id;
+                setTab(next);
+                document.getElementById(`report-tab-${next}`)?.focus();
+              }}
+            >
+              <item.icon size={16} />
+              {item.label}
+              {item.id === "work" && (
+                <span className={styles.tabCount}>{counts.open}</span>
+              )}
+            </button>
+          ))}
+        </div>
         <section className={styles.filters} aria-label="Bộ lọc báo cáo">
           <label className={styles.search}>
             <Search size={16} />
@@ -602,7 +614,7 @@ export default function ReportsDashboard({
                 </button>
               </div>
             </div>
-          ) : (
+          ) : activeTab === "people" ? (
             <label className={styles.sortLabel}>
               Sắp xếp
               <select
@@ -615,14 +627,14 @@ export default function ReportsDashboard({
                 <option value="name">Tên A–Z</option>
               </select>
             </label>
-          )}
+          ) : null}
         </div>
         <section
           id={`report-panel-${activeTab}`}
-          role={isAdmin ? "tabpanel" : undefined}
-          aria-labelledby={isAdmin ? `report-tab-${activeTab}` : undefined}
+          role="tabpanel"
+          aria-labelledby={`report-tab-${activeTab}`}
         >
-          {activeTab === "calendar" ? (
+          {activeTab === "calendar" && (
             <>
               <div className={styles.calendarCaption}>
                 <span>
@@ -785,7 +797,16 @@ export default function ReportsDashboard({
                     ) : (
                       <Empty
                         title="Ngày này chưa có hoạt động"
-                        description="Việc chưa có hạn hoặc từ tuần trước vẫn nằm trong danh sách bên dưới."
+                        description="Xem tab Việc đang giữ để theo dõi việc chưa có hạn hoặc từ tuần trước."
+                        action={
+                          <button
+                            type="button"
+                            className={styles.textButton}
+                            onClick={() => setTab("work")}
+                          >
+                            Xem việc đang giữ ({counts.open})
+                          </button>
+                        }
                       />
                     )}
                   </aside>
@@ -837,107 +858,110 @@ export default function ReportsDashboard({
                 ))}
                 <span>Màu thể hiện trạng thái hiện tại.</span>
               </div>
-              <section className={styles.backlog}>
-                <div className={styles.sectionHeading}>
-                  <div>
-                    <h2>
-                      {filter === "done"
-                        ? "Đã hoàn thành trong tuần"
-                        : "Việc đang giữ"}
-                      <span>{current.length}</span>
-                    </h2>
-                    <p>
-                      {filter === "done"
-                        ? "Kết quả theo tuần đã chọn."
-                        : "Toàn bộ việc chưa xong, gồm cả việc chưa có hạn và từ tuần trước."}
-                    </p>
-                  </div>
-                  {effectivePerson && (
-                    <span className={styles.scopeLabel}>
-                      {personLabel(effectivePerson)}
-                    </span>
-                  )}
-                </div>
-                {current.length ? (
-                  <>
-                    <ol className={styles.workList}>
-                      {(showAllWork ? current : current.slice(0, 8)).map(
-                        (work) => (
-                          <li key={work.id}>
-                            <div className={styles.workMain}>
-                              <WorkLink
-                                work={work}
-                                onOpenBoard={onOpenBoard}
-                                className={styles.taskTitle}
-                              >
-                                {work.title}
-                              </WorkLink>
-                              <span>{work.boardTitle}</span>
-                            </div>
-                            <div className={styles.workPeople}>
-                              {work.people.length > 0 && (
-                                <span
-                                  className={styles.avatar}
-                                  aria-hidden="true"
-                                >
-                                  {initials(work.people[0])}
-                                </span>
-                              )}
-                              <span>
-                                {work.people.join(", ") || "Chưa phân công"}
-                              </span>
-                            </div>
-                            <Status work={work} />
-                            <span
-                              className={styles.due}
-                              data-overdue={work.overdue}
-                            >
-                              {work.dueDate ? (
-                                <>
-                                  <Clock3 size={13} />
-                                  {work.dueDate === today
-                                    ? "Hôm nay"
-                                    : fullDate(work.dueDate)}
-                                </>
-                              ) : (
-                                "Chưa có hạn"
-                              )}
-                            </span>
-                          </li>
-                        ),
-                      )}
-                    </ol>
-                    {current.length > 8 && (
-                      <button
-                        type="button"
-                        className={styles.showMore}
-                        onClick={() => setShowAllWork((v) => !v)}
-                      >
-                        {showAllWork
-                          ? "Thu gọn danh sách"
-                          : `Xem thêm ${current.length - 8} công việc`}
-                        <ChevronRight size={15} />
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <Empty
-                    title={
-                      filter === "overdue"
-                        ? "Không có việc quá hạn"
-                        : "Không có công việc phù hợp"
-                    }
-                    description={
-                      filter === "overdue"
-                        ? "Các công việc trong phạm vi đã chọn chưa có việc trễ hạn."
-                        : "Đổi trạng thái hoặc xóa bộ lọc để xem các công việc khác."
-                    }
-                    action={filtersActive ? clearAction : undefined}
-                  />
-                )}
-              </section>
             </>
-          ) : (
+          )}
+          {activeTab === "work" && (
+            <section className={styles.backlog}>
+              <div className={styles.sectionHeading}>
+                <div>
+                  <h2>
+                    {filter === "done"
+                      ? "Đã hoàn thành trong tuần"
+                      : "Việc đang giữ"}
+                    <span>{current.length}</span>
+                  </h2>
+                  <p>
+                    {filter === "done"
+                      ? "Kết quả theo tuần đã chọn."
+                      : "Toàn bộ việc chưa xong, gồm cả việc chưa có hạn và từ tuần trước."}
+                  </p>
+                </div>
+                {effectivePerson && (
+                  <span className={styles.scopeLabel}>
+                    {personLabel(effectivePerson)}
+                  </span>
+                )}
+              </div>
+              {current.length ? (
+                <>
+                  <ol className={styles.workList}>
+                    {(showAllWork ? current : current.slice(0, 8)).map(
+                      (work) => (
+                        <li key={work.id}>
+                          <div className={styles.workMain}>
+                            <WorkLink
+                              work={work}
+                              onOpenBoard={onOpenBoard}
+                              className={styles.taskTitle}
+                            >
+                              {work.title}
+                            </WorkLink>
+                            <span>{work.boardTitle}</span>
+                          </div>
+                          <div className={styles.workPeople}>
+                            {work.people.length > 0 && (
+                              <span
+                                className={styles.avatar}
+                                aria-hidden="true"
+                              >
+                                {initials(work.people[0])}
+                              </span>
+                            )}
+                            <span>
+                              {work.people.join(", ") || "Chưa phân công"}
+                            </span>
+                          </div>
+                          <Status work={work} />
+                          <span
+                            className={styles.due}
+                            data-overdue={work.overdue}
+                          >
+                            {work.dueDate ? (
+                              <>
+                                <Clock3 size={13} />
+                                {work.dueDate === today
+                                  ? "Hôm nay"
+                                  : fullDate(work.dueDate)}
+                              </>
+                            ) : (
+                              "Chưa có hạn"
+                            )}
+                          </span>
+                        </li>
+                      ),
+                    )}
+                  </ol>
+                  {current.length > 8 && (
+                    <button
+                      type="button"
+                      className={styles.showMore}
+                      onClick={() => setShowAllWork((v) => !v)}
+                    >
+                      {showAllWork
+                        ? "Thu gọn danh sách"
+                        : `Xem thêm ${current.length - 8} công việc`}
+                      <ChevronRight size={15} />
+                    </button>
+                  )}
+                </>
+              ) : (
+                <Empty
+                  title={
+                    filter === "overdue"
+                      ? "Không có việc quá hạn"
+                      : "Không có công việc phù hợp"
+                  }
+                  description={
+                    filter === "overdue"
+                      ? "Các công việc trong phạm vi đã chọn chưa có việc trễ hạn."
+                      : "Đổi trạng thái hoặc xóa bộ lọc để xem các công việc khác."
+                  }
+                  action={filtersActive ? clearAction : undefined}
+                />
+              )}
+            </section>
+          )}
+          {activeTab === "people" && (
             <section className={styles.peopleSection}>
               <div className={styles.sectionHeading}>
                 <div>
@@ -1061,16 +1085,50 @@ export default function ReportsDashboard({
               </div>
             </section>
           )}
+          {activeTab === "handoff" &&
+            (boardId === "quick" ? (
+              <Empty
+                title="Việc nhanh chưa có thống kê bàn giao"
+                description="Chọn một bảng việc để xem các lượt giao, nhận và thời gian xử lý."
+                action={
+                  <button
+                    type="button"
+                    className={styles.textButton}
+                    onClick={() => setBoardId("")}
+                  >
+                    Xem tất cả bảng việc
+                  </button>
+                }
+              />
+            ) : effectivePerson === UNASSIGNED_PERSON ? (
+              <Empty
+                title="Chưa có người phụ trách để thống kê"
+                description="Chọn nhân sự để xem lịch sử bàn giao và thời gian xử lý."
+                action={
+                  <button
+                    type="button"
+                    className={styles.textButton}
+                    onClick={() => setPerson("")}
+                  >
+                    Xem tất cả nhân sự
+                  </button>
+                }
+              />
+            ) : (
+              <WeeklyReportDetails
+                boards={visibleBoards.map((board) => ({
+                  ...board,
+                  tasks: board.tasks.filter((task) =>
+                    calendarItems.some((item) => item.id === task.id),
+                  ),
+                }))}
+                days={days}
+                person={effectivePerson}
+                boardId={boardId}
+                now={now}
+              />
+            ))}
         </section>
-        {boardId !== "quick" && effectivePerson !== UNASSIGNED_PERSON && (
-          <WeeklyReportDetails
-            boards={visibleBoards}
-            days={days}
-            person={effectivePerson}
-            boardId={boardId}
-            now={now}
-          />
-        )}
       </div>
     </main>
   );

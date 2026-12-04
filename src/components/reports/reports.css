@@ -1282,3 +1282,25 @@ span.report-miniTitle:hover {
     font-size: 12px;
   }
 }
+
+.report-tabs {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.report-tabs button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.report-tabs button svg {
+  flex-shrink: 0;
+}
+.report-tabCount {
+  font-size: 11px;
+  color: var(--report-muted);
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width:760px) {
+  .report-tabs {
+    gap: 18px;
+  }
+}

@@ -9,6 +9,7 @@ const styles = {
   backdrop: "report-backdrop",
   heading: "report-heading",
   scopeLabel: "report-scopeLabel",
+  tabCount: "report-tabCount",
   tabs: "report-tabs",
   filters: "report-filters",
   search: "report-search",

@@ -98,19 +98,27 @@ export default function WeeklyReportDetails({
 }) {
   const report = buildWeeklyReport(boards, days, person, boardId, now);
   return (
-    <details className="border-t border-[var(--notion-border)] pt-4">
-      <summary className="cursor-pointer text-sm font-medium">
+    <section className="py-3">
+      <h2 className="text-[15px] font-semibold">
         Thống kê bàn giao và thời gian xử lý
-      </summary>
+      </h2>
       <div className="mt-4 space-y-6">
-        {renderSummaryTable("Cá nhân", report.people)}
-        {renderSummaryTable("Bảng việc", report.projects)}
+        {report.people.size === 0 && report.projects.size === 0 ? (
+          <p className="py-8 text-center text-sm text-[var(--notion-muted)]">
+            Chưa có hoạt động bàn giao trong tuần và bộ lọc đã chọn.
+          </p>
+        ) : (
+          <>
+            {renderSummaryTable("Cá nhân", report.people)}
+            {renderSummaryTable("Bảng việc", report.projects)}
+          </>
+        )}
         <p className="text-xs text-[var(--notion-muted)]">
           Thống kê này chỉ gồm việc trong bảng. Một việc giao nhiều người được
           tính cho từng người; thời gian nhận việc ghi nhận theo bước bàn giao
           chung.
         </p>
       </div>
-    </details>
+    </section>
   );
 }
