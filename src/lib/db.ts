@@ -107,6 +107,7 @@ export async function createTables(client: PoolClient) {
     );
 
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS department_id TEXT;
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assignees JSONB;
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS history JSONB NOT NULL DEFAULT '[]'::jsonb;
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS created_by TEXT;
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS created_by_id TEXT;
@@ -232,6 +233,7 @@ export async function loadWorkspaceFromDb(): Promise<{
       tags: Task["tags"];
       due_date: string | null;
       assignee: string | null;
+      assignees: string[] | null;
       folder_name: string | null;
       documents: Task["documents"];
       subtasks: Task["subtasks"];
@@ -243,7 +245,7 @@ export async function loadWorkspaceFromDb(): Promise<{
       created_at: Date | string;
     }>(
       `SELECT id, board_id, column_id, department_id, step_id, sponsor, handoffs,
-              title, description, priority, tags, due_date, assignee,
+              title, description, priority, tags, due_date, assignee, assignees,
               folder_name, documents, subtasks, history, created_by, created_by_id,
               completed_at, final_document_id, created_at
        FROM tasks
@@ -266,6 +268,7 @@ export async function loadWorkspaceFromDb(): Promise<{
         tags: r.tags ?? [],
         dueDate: r.due_date ?? undefined,
         assignee: r.assignee ?? undefined,
+        assignees: r.assignees ?? (r.assignee ? [r.assignee] : []),
         folderName: r.folder_name ?? undefined,
         documents: r.documents ?? [],
         subtasks: r.subtasks ?? [],
@@ -942,12 +945,12 @@ export async function saveWorkspaceToDb(
             id, board_id, column_id, department_id, step_id, sponsor, handoffs,
             title, description, priority, tags, due_date, assignee,
             folder_name, documents, subtasks, history, sort_order, created_at,
-            created_by, created_by_id, completed_at, final_document_id
+            created_by, created_by_id, completed_at, final_document_id, assignees
           ) VALUES (
             $1, $2, $3, $4, $5, $6, $7::jsonb,
             $8, $9, $10, $11::jsonb, $12, $13,
             $14, $15::jsonb, $16::jsonb, $17::jsonb, $18, $19,
-            $20, $21, $22, $23
+            $20, $21, $22, $23, $24::jsonb
           )`,
           [
             t.id,
@@ -973,6 +976,7 @@ export async function saveWorkspaceToDb(
             t.createdById ?? null,
             t.completedAt ?? null,
             t.finalDocumentId ?? null,
+            JSON.stringify(t.assignees ?? (t.assignee ? [t.assignee] : [])),
           ]
         );
       }

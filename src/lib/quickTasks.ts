@@ -28,6 +28,9 @@ async function initializeQuickTasks(client: PoolClient) {
     due_date TEXT, completed_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     history JSONB NOT NULL DEFAULT '[]'::jsonb, converted_board_id TEXT, converted_task_id TEXT
   );
+  ALTER TABLE quick_tasks ADD COLUMN IF NOT EXISTS assignee_ids TEXT[];
+  UPDATE quick_tasks SET assignee_ids=ARRAY[assignee_id] WHERE assignee_ids IS NULL;
+  CREATE INDEX IF NOT EXISTS quick_tasks_recipients_idx ON quick_tasks USING GIN(assignee_ids);
   CREATE INDEX IF NOT EXISTS quick_tasks_assignee_idx ON quick_tasks(assignee_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS quick_tasks_creator_idx ON quick_tasks(creator_id, created_at DESC);
   CREATE TABLE IF NOT EXISTS quick_task_messages (
@@ -44,14 +47,15 @@ async function initializeQuickTasks(client: PoolClient) {
   );`);
 }
 
-const selectTask = `SELECT q.id, q.title, q.creator_id AS "creatorId", c.name AS "creatorName",
+export const selectQuickTask = `SELECT q.id, q.title, q.creator_id AS "creatorId", c.name AS "creatorName",
+  (SELECT jsonb_agg(jsonb_build_object('id',u.id,'name',u.name) ORDER BY u.id) FROM users u WHERE u.id=ANY(q.assignee_ids)) AS assignees,
   q.assignee_id AS "assigneeId", a.name AS "assigneeName", q.due_date AS "dueDate",
   q.completed_at AS "completedAt", q.created_at AS "createdAt",
   q.converted_board_id AS "convertedBoardId", q.converted_task_id AS "convertedTaskId"
   FROM quick_tasks q JOIN users c ON c.id=q.creator_id JOIN users a ON a.id=q.assignee_id`;
 
 async function readTask(client: PoolClient, id: string): Promise<QuickTask> {
-  return (await client.query<QuickTask>(`${selectTask} WHERE q.id=$1`, [id])).rows[0];
+  return (await client.query<QuickTask>(`${selectQuickTask} WHERE q.id=$1`, [id])).rows[0];
 }
 
 async function withMessageCounts(client: PoolClient, tasks: QuickTask[], actorId: string) {
@@ -81,32 +85,33 @@ export async function listQuickTasks(actor: StaffUser, params: URLSearchParams):
     const done = params.get("status") === "done";
     const search = (params.get("q") ?? "").trim().slice(0, 200);
     const page = Math.max(0, Math.min(100000, Number(params.get("page")) || 0));
-    const base = `q.${sent ? "creator_id" : "assignee_id"}=$1 AND q.converted_task_id IS NULL`;
+    const base = `${sent ? "q.creator_id=$1" : "$1=ANY(q.assignee_ids)"} AND q.converted_task_id IS NULL`;
     const focusedId = params.get("id");
     if (focusedId) {
-      const tasks = await client.query<QuickTask>(`${selectTask} WHERE q.id=$1 AND (q.creator_id=$2 OR q.assignee_id=$2)`, [focusedId,actor.id]);
+      const tasks = await client.query<QuickTask>(`${selectQuickTask} WHERE q.id=$1 AND (q.creator_id=$2 OR $2=ANY(q.assignee_ids))`, [focusedId,actor.id]);
       return { tasks:await withMessageCounts(client,tasks.rows,actor.id),total:tasks.rows.length,openCount:0 };
     }
     const where = `${base} AND q.completed_at IS ${done ? "NOT " : ""}NULL AND ( $2='' OR q.title ILIKE '%' || $2 || '%')`;
-    const tasks = await client.query<QuickTask>(`${selectTask} WHERE ${where} ORDER BY ${done ? "q.completed_at DESC," : ""} q.created_at DESC,q.id LIMIT 30 OFFSET $3`, [actor.id, search, Math.floor(page)*30]);
+    const tasks = await client.query<QuickTask>(`${selectQuickTask} WHERE ${where} ORDER BY ${done ? "q.completed_at DESC," : ""} q.created_at DESC,q.id LIMIT 30 OFFSET $3`, [actor.id, search, Math.floor(page)*30]);
     const total = await client.query<{total:string}>(`SELECT count(*) AS total FROM quick_tasks q WHERE ${where}`, [actor.id, search]);
     const count = await client.query<{total:string}>(`SELECT count(*) AS total FROM quick_tasks q WHERE ${base} AND q.completed_at IS NULL`, [actor.id]);
     return { tasks: await withMessageCounts(client,tasks.rows,actor.id), total: Number(total.rows[0].total), openCount: Number(count.rows[0].total) };
   } finally { client.release(); }
 }
 
-export async function createQuickTask(actor: StaffUser, input: { id: string; title: string; assigneeId: string; dueDate?: string | null }) {
+export async function createQuickTask(actor: StaffUser, input: { id: string; title: string; assigneeId?: string; assigneeIds?: string[]; dueDate?: string | null }) {
   const client = await getPool().connect();
   try {
     await ensureQuickTasks(client); await client.query("BEGIN");
-    const recipient = await client.query("SELECT id FROM users WHERE id=$1 AND active=TRUE", [input.assigneeId]);
-    if (!recipient.rowCount) throw new QuickTaskError("Người nhận không còn hoạt động.");
-    const result = await client.query(`INSERT INTO quick_tasks(id,title,creator_id,assignee_id,due_date,history)
-      VALUES($1,$2,$3,$4,$5,$6::jsonb) ON CONFLICT(id) DO NOTHING RETURNING id`,
-    [input.id,input.title,actor.id,input.assigneeId,input.dueDate || null,JSON.stringify([{ action:"created", actor:actor.name, at:new Date().toISOString() }])]);
+    const ids=[...new Set(input.assigneeIds ?? (input.assigneeId ? [input.assigneeId] : []))].sort();
+    const recipient = await client.query("SELECT id FROM users WHERE id=ANY($1::text[]) AND active=TRUE", [ids]);
+    if (!ids.length || recipient.rowCount !== ids.length) throw new QuickTaskError("Người nhận không còn hoạt động.");
+    const result = await client.query(`INSERT INTO quick_tasks(id,title,creator_id,assignee_id,due_date,history,assignee_ids)
+      VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::text[]) ON CONFLICT(id) DO NOTHING RETURNING id`,
+    [input.id,input.title,actor.id,ids[0],input.dueDate || null,JSON.stringify([{ action:"created", actor:actor.name, at:new Date().toISOString() }]),ids]);
     const task = await readTask(client,input.id);
-    if (!task || task.creatorId !== actor.id || task.title !== input.title || task.assigneeId !== input.assigneeId || task.dueDate !== (input.dueDate || null)) throw new QuickTaskError("Mã yêu cầu đã được sử dụng.",409);
-    if (result.rowCount) await notify(client,input.assigneeId,actor,task,false);
+    if (!task || task.creatorId !== actor.id || task.title !== input.title || JSON.stringify((task.assignees??[]).map(user=>user.id).sort()) !== JSON.stringify(ids) || task.dueDate !== (input.dueDate || null)) throw new QuickTaskError("Mã yêu cầu đã được sử dụng.",409);
+    if (result.rowCount) for(const id of ids) await notify(client,id,actor,task,false);
     await client.query("COMMIT"); return task;
   } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
 }
@@ -117,12 +122,12 @@ export async function updateQuickTask(actor: StaffUser, id: string, action: "don
     await ensureQuickTasks(client); await client.query("BEGIN");
     await client.query("SELECT id FROM quick_tasks WHERE id=$1 FOR UPDATE",[id]);
     const task = await readTask(client,id);
-    if (!task || (task.creatorId !== actor.id && task.assigneeId !== actor.id)) throw new QuickTaskError("Không tìm thấy việc hoặc bạn không có quyền xử lý.",404);
+    if (!task || (task.creatorId !== actor.id && !(task.assignees??[{id:task.assigneeId}]).some(user=>user.id===actor.id))) throw new QuickTaskError("Không tìm thấy việc hoặc bạn không có quyền xử lý.",404);
     if (task.convertedTaskId) throw new QuickTaskError("Việc này đã chuyển vào bảng. Hãy tải lại danh sách.",409);
       const changed = action === "done" ? !task.completedAt : Boolean(task.completedAt);
       if (changed) {
         await client.query(`UPDATE quick_tasks SET completed_at=${action === "done" ? "NOW()" : "NULL"}, history=history || $2::jsonb WHERE id=$1`,[id,JSON.stringify([{action,actor:actor.name,at:new Date().toISOString()}])]);
-        if (action === "done") await notify(client,task.creatorId,actor,task,true);
+        if (action === "done") for(const id of new Set([task.creatorId,...(task.assignees??[{id:task.assigneeId}]).map(user=>user.id)])) await notify(client,id,actor,task,true);
       }
     const updated = await readTask(client,id); await client.query("COMMIT"); return updated;
   } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }

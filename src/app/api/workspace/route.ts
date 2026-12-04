@@ -45,6 +45,7 @@ export async function PUT(request: Request) {
     if (!Array.isArray(body.departments) || !Array.isArray(body.boards) ||
         !Number.isSafeInteger(body.revision) || (body.revision ?? -1) < 0 ||
         body.boards.some((board) => !board || !Array.isArray(board.tasks) ||
+          board.tasks.some(task=>!task || (task.assignees!==undefined&&(!Array.isArray(task.assignees)||task.assignees.some(name=>typeof name!=="string"||!name.trim())||new Set(task.assignees).size!==task.assignees.length||task.assignee!==task.assignees[0]))) ||
           (board.kind !== undefined && !["construction", "department", "outsource"].includes(board.kind)) ||
           (board.lifecycleStatus !== undefined && !["in_progress", "completed"].includes(board.lifecycleStatus)))) {
       return NextResponse.json(

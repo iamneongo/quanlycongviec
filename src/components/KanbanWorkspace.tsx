@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
+import { assigneeNames, holderNames } from "@/lib/assignees";
 import BoardSettings from "@/components/BoardSettings";
 import CustomSelect from "@/components/CustomSelect";
 import {
@@ -147,13 +148,13 @@ export function KanbanWorkspace() {
         : undefined;
       const taskDeptId = activeHandoff?.departmentId ?? task.departmentId ?? holderDeptId;
       const matchesDept =
-        departmentFilter === "all" || taskDeptId === departmentFilter;
+        departmentFilter === "all" || taskDeptId === departmentFilter || holderNames(task).some(name=>users.some(user=>user.name===name&&user.departmentId===departmentFilter));
       const matchesQuery =
         !q ||
         task.title.toLowerCase().includes(q) ||
         taskDescriptionPlainText(task.description).toLowerCase().includes(q) ||
         task.tags.some((t) => t.label.toLowerCase().includes(q)) ||
-        (task.assignee?.toLowerCase().includes(q) ?? false);
+        assigneeNames(task).some(name=>name.toLowerCase().includes(q));
       return matchesPriority && matchesDept && matchesQuery;
     });
   }, [activeBoard, currentUser, users, searchQuery, priorityFilter, departmentFilter]);
@@ -252,7 +253,7 @@ export function KanbanWorkspace() {
       });
 
       const recipients = Array.from(new Set(
-        [prevTaskSnapshot.assignee, prevTaskSnapshot.sponsor, prevTaskSnapshot.createdBy]
+        [...assigneeNames(prevTaskSnapshot), prevTaskSnapshot.sponsor, prevTaskSnapshot.createdBy]
           .filter((name): name is string => Boolean(name && name !== actor))
       ));
       if (recipients.length > 0) {
@@ -390,8 +391,8 @@ export function KanbanWorkspace() {
       const prevClosed =
         nextHandoffs.length >= 2 ? nextHandoffs[nextHandoffs.length - 2] : undefined;
       const isRevision = prevClosed?.kind === "revision";
-      pushUnique(
-        newStep.assignee,
+      for(const recipient of assigneeNames(newStep)) pushUnique(
+        recipient,
         isRevision ? "revision" : "handoff",
         isRevision ? "Yêu cầu chỉnh sửa" : "Bạn được chuyển giao việc",
         `${actor} đã ${isRevision ? "yêu cầu chỉnh sửa" : "chuyển tiếp"} ${newStep.stepCode} ("${updatedTask.title}") cho bạn — hãy bấm Nhận việc.`
@@ -401,7 +402,7 @@ export function KanbanWorkspace() {
           updatedTask.sponsor,
           isRevision ? "revision" : "handoff",
           "Cập nhật chuyển tiếp",
-          `${actor} đã ${isRevision ? "yêu cầu sửa" : "chuyển tiếp"} ${newStep.stepCode} ("${updatedTask.title}") cho ${newStep.assignee}.`
+          `${actor} đã ${isRevision ? "yêu cầu sửa" : "chuyển tiếp"} ${newStep.stepCode} ("${updatedTask.title}") cho ${assigneeNames(newStep).join(", ")}.`
         );
       }
     } else {
@@ -425,9 +426,9 @@ export function KanbanWorkspace() {
       }
 
       // 3. Direct assignee / sponsor change
-      if (prevTask.assignee !== updatedTask.assignee && updatedTask.assignee) {
+      for(const recipient of assigneeNames(updatedTask).filter(name=>!assigneeNames(prevTask).includes(name))) {
         pushUnique(
-          updatedTask.assignee,
+          recipient,
           "assigned",
           "Được giao công việc",
           `${actor} đã giao công việc "${updatedTask.title}" cho bạn.`
@@ -446,9 +447,10 @@ export function KanbanWorkspace() {
     // 4. Completed ("Chốt xong")
     if (updatedTask.completedAt && !prevTask.completedAt) {
       const allParticipants = [
+        ...assigneeNames(updatedTask),
         updatedTask.sponsor,
         updatedTask.createdBy,
-        ...nextHandoffs.map((h) => h.assignee),
+        ...nextHandoffs.flatMap(assigneeNames),
         ...nextHandoffs.map((h) => h.handedOffBy),
       ];
       for (const target of allParticipants) {
@@ -463,7 +465,7 @@ export function KanbanWorkspace() {
       // 5. Status column change
       const toCol = activeBoard.columns.find((c) => c.id === updatedTask.columnId);
       for (const target of [
-        updatedTask.assignee,
+        ...assigneeNames(updatedTask),
         updatedTask.sponsor,
         updatedTask.createdBy,
       ]) {
@@ -481,7 +483,7 @@ export function KanbanWorkspace() {
     const nextDocsCount = (updatedTask.documents ?? []).length;
     if (nextDocsCount > prevDocsCount && nextHandoffs.length === prevHandoffs.length) {
       const latestDoc = (updatedTask.documents ?? [])[nextDocsCount - 1];
-      for (const target of [updatedTask.assignee, updatedTask.sponsor]) {
+      for (const target of [...assigneeNames(updatedTask), updatedTask.sponsor]) {
         pushUnique(
           target,
           "file_uploaded",
@@ -510,7 +512,7 @@ export function KanbanWorkspace() {
       const actor = currentUser?.name || "Thành viên";
       const recipients = Array.from(
         new Set(
-          [target.assignee, target.sponsor, target.createdBy].filter(
+          [...assigneeNames(target), target.sponsor, target.createdBy].filter(
             (n): n is string => Boolean(n && n !== actor)
           )
         )

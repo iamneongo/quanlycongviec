@@ -89,6 +89,7 @@ export interface TimelineStep {
 }
 
 export interface HandoffEntry {
+  assignees?: string[];
   id: string;
   stepCode: string; // B1, B2, B3...
   assignee: string;
@@ -105,6 +106,7 @@ export interface HandoffEntry {
 }
 
 export interface Task {
+  assignees?: string[];
   id: string;
   columnId: string;
   departmentId?: string; // Phòng ban phụ trách công việc này trong công trình

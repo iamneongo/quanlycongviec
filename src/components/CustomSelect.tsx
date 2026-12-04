@@ -13,6 +13,8 @@ export interface CustomSelectOption {
 }
 
 interface CustomSelectProps {
+  multipleValues?: string[];
+  onMultiChange?: (values: string[]) => void;
   value: string;
   onChange: (value: string) => void;
   options: CustomSelectOption[];
@@ -40,6 +42,8 @@ function normalizeSearch(str: string): string {
 }
 
 export default function CustomSelect({
+  multipleValues,
+  onMultiChange,
   value,
   onChange,
   options,
@@ -161,6 +165,10 @@ export default function CustomSelect({
   }, [open, showSearch]);
 
   const handleSelect = (val: string) => {
+    if (multipleValues && onMultiChange) {
+      onMultiChange(multipleValues.includes(val) ? multipleValues.filter(item=>item!==val) : [...multipleValues,val]);
+      return;
+    }
     setOpen(false);
     setQuery("");
     setInlineCreating(false);
@@ -188,6 +196,7 @@ export default function CustomSelect({
       ? createPortal(
           <div
             ref={menuRef}
+            onKeyDown={event=>{if(event.key==="Escape"){event.stopPropagation();setOpen(false);setQuery("");triggerRef.current?.focus();}}}
             style={{
               position: "fixed",
               top: coords.top,
@@ -234,11 +243,12 @@ export default function CustomSelect({
                 </div>
               ) : (
                 filteredOptions.map((opt) => {
-                  const isSelected = opt.value === value;
+                  const isSelected = multipleValues ? multipleValues.includes(opt.value) : opt.value === value;
                   return (
                     <button
                       key={opt.value}
                       type="button"
+                      aria-pressed={multipleValues ? isSelected : undefined}
                       onClick={() => handleSelect(opt.value)}
                       className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[12.5px] transition-colors ${
                         isSelected
@@ -276,6 +286,7 @@ export default function CustomSelect({
               )}
             </div>
 
+            {multipleValues && <div className="flex items-center justify-between border-t border-[var(--notion-border)] px-3 py-2 text-[12px]"><span>Đã chọn {multipleValues.length} người</span><button type="button" onClick={()=>{setOpen(false);setQuery("");triggerRef.current?.focus();}} className="rounded bg-[#2383e2] px-3 py-1 text-white">Xong</button></div>}
             {onQuickCreate && (
               <div className="border-t border-[var(--notion-border)] p-1.5">
                 {inlineCreating ? (
@@ -354,7 +365,9 @@ export default function CustomSelect({
               className={`h-2 w-2 shrink-0 rounded-full ${selectedOption.dotClass}`}
             />
           )}
-          {selectedOption ? (
+          {multipleValues ? (
+            <span className="truncate">{multipleValues.length ? multipleValues.map(item=>options.find(option=>option.value===item)?.label??item).join(", ") : placeholder}</span>
+          ) : selectedOption ? (
             <span className="truncate">{selectedOption.label}</span>
           ) : (
             <span className="truncate text-[var(--notion-muted)]">

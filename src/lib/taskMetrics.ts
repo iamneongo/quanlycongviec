@@ -1,3 +1,4 @@
+import { assigneeNames } from "@/lib/assignees";
 import { Board, HandoffEntry, StaffUser, Task } from "@/types/board";
 
 export const DAY_MS = 86_400_000;
@@ -82,9 +83,10 @@ export function isTaskVisibleToUser(
   if (task.createdBy && task.createdBy === user.name) return true;
   if (task.sponsor && task.sponsor === user.name) return true;
   if (task.assignee && task.assignee === user.name) return true;
+  if (task.assignees?.includes(user.name)) return true;
 
   return (task.handoffs ?? []).some(
-    (h) => h.assignee === user.name || h.handedOffBy === user.name
+    (h) => h.assignee === user.name || h.assignees?.includes(user.name) || h.handedOffBy === user.name
   );
 }
 
@@ -143,7 +145,7 @@ export function getTaskWeekCoverage(
   const levels = days.map((d) => {
     let level = 0;
     for (const h of handoffs) {
-      if (personName && h.assignee !== personName) continue;
+      if (personName && !assigneeNames(h).includes(personName)) continue;
       const startMs = Date.parse(h.startedAt);
       if (Number.isNaN(startMs)) continue;
       const startKey = formatDateKeyVN(startMs);
@@ -229,8 +231,8 @@ export function buildWeeklyReport(
 
       for (let idx = 0; idx < handoffs.length; idx++) {
         const step = handoffs[idx];
-        const owner = step.assignee;
-        if (personName && owner !== personName) continue;
+        const owners = assigneeNames(step);
+        if (personName && !owners.includes(personName)) continue;
 
         const startMs = Date.parse(step.startedAt);
         if (Number.isNaN(startMs)) continue;
@@ -257,7 +259,7 @@ export function buildWeeklyReport(
         const isFinalStep = finished && done && idx === handoffs.length - 1;
 
         for (const bucket of [
-          getBucket(people, owner),
+          ...owners.filter(name=>!personName||name===personName).map(name=>getBucket(people,name)),
           getBucket(projects, board.title),
         ]) {
           if (outstanding) bucket.open.add(task.id);
@@ -286,9 +288,9 @@ export function buildWeeklyReport(
 
       if (completedAt) {
         const completedMs = Date.parse(completedAt);
-        if (within(completedMs) && (!personName || task.assignee === personName)) {
+        if (within(completedMs) && (!personName || assigneeNames(task).includes(personName))) {
           for (const bucket of [
-            getBucket(people, task.assignee || "—"),
+            ...assigneeNames(task).filter(name=>!personName||name===personName).map(name=>getBucket(people,name)),
             getBucket(projects, board.title),
           ]) {
             if (!bucket.closed.has(task.id)) {

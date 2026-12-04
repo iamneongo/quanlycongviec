@@ -47,6 +47,7 @@ import { ConfirmOptions } from "@/components/ConfirmDialog";
 import CustomSelect from "@/components/CustomSelect";
 import FilePreviewModal from "@/components/FilePreviewModal";
 import TaskDescriptionEditor from "@/components/TaskDescriptionEditor";
+import { assigneeNames, holderNames } from "@/lib/assignees";
 import { isTaskCreator } from "@/lib/taskPermissions";
 import { getInheritedDocuments, mergeHandoffDocuments } from "@/lib/handoffDocuments";
 import {
@@ -382,7 +383,9 @@ export function TaskModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [isHandingOff, setIsHandingOff] = useState(false);
-  const [handoffAssignee, setHandoffAssignee] = useState("");
+  const [handoffAssignees, setHandoffAssignees] = useState<string[]>([]);
+  const handoffAssignee=handoffAssignees[0]??"";
+  const [assigneeDraft,setAssigneeDraft]=useState<string[]|null>(null);
   const [handoffDeptId, setHandoffDeptId] = useState(defaultDepartmentId);
   const [handoffNote, setHandoffNote] = useState("");
   const [handoffResult, setHandoffResult] = useState("");
@@ -677,7 +680,7 @@ export function TaskModal({
   const isAssignee = Boolean(
     currentUser &&
       ((task.assignee && currentUser.name === task.assignee) ||
-        (currentHolder && currentUser.name === currentHolder))
+        (currentHolder && currentUser.name === currentHolder) || assigneeNames(task).includes(currentUser.name) || holderNames(task).includes(currentUser.name))
   );
   const canPerformHandoffOrComplete =
     isTaskCreatorManager || isSponsor || isAssignee;
@@ -688,7 +691,7 @@ export function TaskModal({
     isWaitingAccept &&
       currentUser &&
       activeHandoff &&
-      currentUser.name === activeHandoff.assignee
+      assigneeNames(activeHandoff).includes(currentUser.name)
   );
 
   const handleAcceptTask = () => {
@@ -715,10 +718,10 @@ export function TaskModal({
     e.preventDefault();
     if (!canPerformHandoffOrComplete || uploadingFile) return;
     const targetName = handoffAssignee.trim();
-    if (!targetName || !activeUsers.some((u) => u.name === targetName)) return;
+    if (!targetName || !handoffAssignees.every(name=>activeUsers.some(user=>user.name===name))) return;
 
     const now = new Date().toISOString();
-    const prevHolder = activeHandoff?.assignee || task.assignee || task.sponsor || "Quản lý";
+    const prevHolder = actorName;
     const docs = mergeHandoffDocuments(inheritedDocuments, handoffUploadedDocs);
     const newDocs = docs.filter(doc => !inheritedDocuments.some(existing => existing.id === doc.id || (existing.url && existing.url === doc.url)));
 
@@ -738,6 +741,7 @@ export function TaskModal({
       id: createUniqueId("hf"),
       stepCode: nextCode,
       assignee: targetName,
+      assignees: handoffAssignees,
       departmentId: handoffDeptId || defaultDepartmentId || departments[0]?.id || "",
       note: handoffNote.trim() || "Chuyển tiếp xử lý bước tiếp theo.",
       documents: docs,
@@ -749,13 +753,14 @@ export function TaskModal({
     onUpdate({
       ...task,
       assignee: targetName,
+      assignees: handoffAssignees,
       handoffs: [...updatedHistory, nextEntry],
       documents: docs,
       history: [
         ...(task.history ?? []),
         makeHistory(
           "handoff",
-          `${handoffKind === "revision" ? "Yêu cầu chỉnh sửa" : "Chuyển tiếp"} ${nextCode} cho ${targetName}${
+          `${handoffKind === "revision" ? "Yêu cầu chỉnh sửa" : "Chuyển tiếp"} ${nextCode} cho ${handoffAssignees.join(", ")}${
             nextDept ? ` (${nextDept.name})` : ""
           }${inheritedDocuments.length > 0 ? `, kế thừa ${inheritedDocuments.length} tài liệu` : ""}${newDocs.length > 0 ? `, bổ sung ${newDocs.length} tài liệu mới` : ""}`,
           actorName,
@@ -764,7 +769,7 @@ export function TaskModal({
       ],
     });
 
-    setHandoffAssignee("");
+    setHandoffAssignees([]);
     setHandoffNote("");
     setHandoffResult("");
     setHandoffKind("handoff");
@@ -1182,50 +1187,22 @@ export function TaskModal({
 
             {/* Assignee */}
             <div className="grid grid-cols-[130px_1fr] items-center gap-2">
-              <div className="flex items-center gap-2 text-[var(--notion-muted)]">
-                <User className="h-3.5 w-3.5" />
-                <span>Đang cầm việc</span>
+              <div className="flex items-center gap-2 text-[var(--notion-muted)]"><User className="h-3.5 w-3.5" /><span>Đang cầm việc</span></div>
+              <div>
+                <CustomSelect value={task.assignee??""} onChange={()=>{}} multipleValues={assigneeDraft??assigneeNames(task)} onMultiChange={setAssigneeDraft}
+                  disabled={!canEditProtectedFields} title={!canEditProtectedFields?"Chỉ người tạo được đổi người thực hiện":"Chọn nhiều người thực hiện"}
+                  searchable searchPlaceholder="Tìm người thực hiện..." placeholder="Chọn người thực hiện..."
+                  options={activeUsers.map(user=>({value:user.name,label:user.name,description:user.title||undefined}))}
+                  className="w-full max-w-[300px] py-1 text-[13px]" />
+                {assigneeDraft&&<div className="mt-1 flex gap-2 text-[12px]">
+                  <button type="button" className="rounded bg-[#2383e2] px-2 py-1 text-white" onClick={async()=>{
+                    const names=[...new Set(assigneeDraft)];
+                    if(JSON.stringify(names.slice().sort())===JSON.stringify(assigneeNames(task).slice().sort())){setAssigneeDraft(null);return;}
+                    if(!await confirmProtectedChange({title:"Đổi người thực hiện?",description:"Giao cho: "+(names.join(", ")||"Chưa gán"),confirmText:"Lưu thay đổi"}))return;
+                    onUpdate({...task,assignee:names[0],assignees:names,history:[...(task.history??[]),makeHistory("updated","Đổi người thực hiện → "+(names.join(", ")||"Chưa gán"))]});setAssigneeDraft(null);
+                  }}>Lưu</button><button type="button" onClick={()=>setAssigneeDraft(null)}>Hủy</button>
+                </div>}
               </div>
-              <CustomSelect
-                value={task.assignee ?? ""}
-                disabled={!canEditProtectedFields}
-                title={!canEditProtectedFields ? "Chỉ người tạo công việc được đổi người đang cầm việc" : undefined}
-                searchable
-                searchPlaceholder="Tìm người thực hiện..."
-                placeholder={
-                  activeUsers.length > 0
-                    ? "Chọn người thực hiện..."
-                    : "Chưa có nhân sự trong hệ thống"
-                }
-                emptyText="Chưa có nhân sự nào trong hệ thống"
-                onChange={async (val) => {
-                  const nextAssignee = val || undefined;
-                  if (nextAssignee === task.assignee) return;
-                  const ok = await confirmProtectedChange({
-                    title: "Đổi người đang cầm việc?",
-                    description: `Đổi từ "${task.assignee || "Chưa gán"}" sang "${nextAssignee || "Chưa gán"}"?`,
-                    confirmText: "Xác nhận thay đổi",
-                  });
-                  if (!ok) return;
-                  updateFieldWithHistory(
-                    "assignee",
-                    nextAssignee,
-                    "updated",
-                    nextAssignee
-                      ? `Đổi Đang cầm việc → "${nextAssignee}"`
-                      : "Đã bỏ người đang cầm việc"
-                  );
-                }}
-                options={[
-                  { value: "", label: "Chưa gán" },
-                  ...activeUsers.map((u) => ({
-                    value: u.name,
-                    label: u.name,
-                    description: u.title || undefined,
-                  })),
-                ]}
-                className="w-full max-w-[260px] py-1 text-[13px]"
-              />
             </div>
 
             {/* Tags */}
@@ -1503,17 +1480,10 @@ export function TaskModal({
                         : "Chưa có nhân sự trong hệ thống"
                     }
                     emptyText="Chưa có nhân sự nào trong hệ thống"
-                    onChange={(selectedName) => {
-                      setHandoffAssignee(selectedName);
-                      const matched = activeUsers.find(
-                        (u) => u.name === selectedName
-                      );
-                      if (matched?.departmentId) {
-                        setHandoffDeptId(matched.departmentId);
-                      }
-                    }}
+                    onChange={()=>{}}
+                    multipleValues={handoffAssignees}
+                    onMultiChange={names=>{setHandoffAssignees(names);const user=activeUsers.find(user=>user.name===names[0]);if(user?.departmentId)setHandoffDeptId(user.departmentId);}}
                     options={[
-                      { value: "", label: "Chọn người nhận việc..." },
                       ...activeUsers.map((u) => ({
                         value: u.name,
                         label: u.name,
@@ -1697,7 +1667,7 @@ export function TaskModal({
                             {h.stepCode}
                           </span>
                           <span className="font-semibold text-[var(--foreground)]">
-                            {h.assignee}
+                            {assigneeNames(h).join(", ")}
                           </span>
                           {dept && (
                             <span

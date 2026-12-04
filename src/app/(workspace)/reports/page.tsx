@@ -1,5 +1,7 @@
 "use client";
 
+import { assigneeNames } from "@/lib/assignees";
+
 import React, { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
@@ -220,13 +222,13 @@ export default function ReportsPage() {
             const doneKey = formatDateKeyVN(doneMs);
             if (
               days.includes(doneKey) &&
-              (!personFilter || task.assignee === personFilter)
+              (!personFilter || assigneeNames(task).includes(personFilter))
             ) {
               finished.push({
                 taskId: task.id,
                 boardId: board.id,
                 title: task.title,
-                holder: task.assignee || "—",
+                holder: assigneeNames(task).join(", ") || "—",
                 completedAt,
                 color: getJobColor(task.id),
               });

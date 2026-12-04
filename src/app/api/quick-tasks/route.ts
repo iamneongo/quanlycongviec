@@ -18,11 +18,11 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try { const auth=await requireUser(); if(auth.error) return auth.error;
     const body=await request.json();
-    if (!body || typeof body.id!=="string" || !/^quick-[0-9a-f-]{36}$/.test(body.id) || typeof body.title!=="string" || !body.title.trim() || body.title.trim().length>500 || typeof body.assigneeId!=="string" || !body.assigneeId ||
+    if (!body || typeof body.id!=="string" || !/^quick-[0-9a-f-]{36}$/.test(body.id) || typeof body.title!=="string" || !body.title.trim() || body.title.trim().length>500 || (body.assigneeIds!==undefined&&!Array.isArray(body.assigneeIds)) || !(Array.isArray(body.assigneeIds) ? body.assigneeIds.length>0 && body.assigneeIds.every((id:unknown)=>typeof id==="string"&&id.length>0) : typeof body.assigneeId==="string"&&body.assigneeId.length>0) ||
       (body.dueDate && (typeof body.dueDate!=="string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.dueDate) || Number.isNaN(Date.parse(body.dueDate)) || new Date(body.dueDate).toISOString().slice(0,10)!==body.dueDate))) {
       return NextResponse.json({error:"Nhập nội dung việc (tối đa 500 ký tự), người nhận và ngày hợp lệ."},{status:400});
     }
-    return NextResponse.json({task:await createQuickTask(auth.user,{id:body.id,title:body.title.trim(),assigneeId:body.assigneeId,dueDate:body.dueDate})},{status:201});
+    return NextResponse.json({task:await createQuickTask(auth.user,{id:body.id,title:body.title.trim(),assigneeId:body.assigneeId,assigneeIds:body.assigneeIds,dueDate:body.dueDate})},{status:201});
   } catch(error) {return failure(error);}
 }
 

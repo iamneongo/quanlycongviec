@@ -1,4 +1,5 @@
 export interface QuickTask {
+  assignees?: { id: string; name: string }[];
   messageCount?: number;
   unreadCount?: number;
   id: string;

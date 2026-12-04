@@ -1,5 +1,7 @@
 "use client";
 
+import { holderNames } from "@/lib/assignees";
+
 import React, { useSyncExternalStore } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -75,7 +77,7 @@ export function TaskCard({
   const handoffs = task.handoffs ?? [];
   const activeHandoff =
     handoffs.find((h) => !h.completedAt) ?? handoffs[handoffs.length - 1];
-  const currentHolder = activeHandoff?.assignee || task.assignee;
+  const currentHolder = holderNames(task).join(", ");
   const isWaitingAccept = Boolean(
     activeHandoff && !activeHandoff.completedAt && !activeHandoff.acceptedAt
   );
@@ -165,7 +167,7 @@ export function TaskCard({
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 truncate font-medium text-[var(--foreground)]">
                 <span className="h-2 w-2 shrink-0 rounded-full bg-[#2383e2]" />
-                <span className="truncate">Đang cầm: {currentHolder}</span>
+                <span title={currentHolder} className="truncate">Đang cầm: {currentHolder}</span>
               </span>
               {heldDaysLabel && (
                 <span className="shrink-0 text-[11px] text-[var(--notion-muted)]">

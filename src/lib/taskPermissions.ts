@@ -1,3 +1,4 @@
+import { assigneeNames, holderNames } from "@/lib/assignees";
 import type { StaffUser, Task } from "@/types/board";
 
 export function isTaskCreator(task: Task, user: StaffUser | null | undefined): boolean {
@@ -14,7 +15,7 @@ function canRunWorkflow(task: Task, actor: StaffUser): boolean {
     (!task.createdById && !task.createdBy)
   );
   return creatorManager || actor.name === task.sponsor || actor.name === task.assignee ||
-    actor.name === currentHolder;
+    actor.name === currentHolder || assigneeNames(task).includes(actor.name) || holderNames(task).includes(actor.name);
 }
 
 function hasNewHistoryAction(previous: Task, next: Task, action: string): boolean {
@@ -41,13 +42,14 @@ export function forbiddenProtectedTaskField(
   const validHandoff = workflowAllowed &&
     nextHandoffs.length === previousHandoffs.length + 1 &&
     nextHandoffs[nextHandoffs.length - 1]?.assignee === next.assignee &&
+    JSON.stringify(assigneeNames(nextHandoffs[nextHandoffs.length-1]).slice().sort()) === JSON.stringify(assigneeNames(next).slice().sort()) &&
     hasNewHistoryAction(previous, next, "handoff");
   const validCompletion = workflowAllowed &&
     !previous.completedAt && Boolean(next.completedAt) &&
     next.columnId === doneColumnId &&
     hasNewHistoryAction(previous, next, "completed");
 
-  if ((previous.assignee ?? "") !== (next.assignee ?? "") && !validHandoff) {
+  if (((previous.assignee ?? "") !== (next.assignee ?? "") || JSON.stringify(assigneeNames(previous).slice().sort()) !== JSON.stringify(assigneeNames(next).slice().sort())) && !validHandoff) {
     return "người đang cầm việc";
   }
   if (previous.columnId !== next.columnId && !validCompletion) {

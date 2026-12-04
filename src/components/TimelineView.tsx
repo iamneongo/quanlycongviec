@@ -1,5 +1,7 @@
 "use client";
 
+import { assigneeNames } from "@/lib/assignees";
+
 import React, { useState, useSyncExternalStore } from "react";
 import {
   ArrowRight,
@@ -162,7 +164,7 @@ export function TimelineView({
               <span>
                 Đang cầm:{" "}
                 <strong className="text-[#2383e2]">
-                  {selectedTask.assignee}
+                  {assigneeNames(selectedTask).join(", ")}
                 </strong>
               </span>
             )}
@@ -206,7 +208,7 @@ export function TimelineView({
                 </span>
                 <div>
                   <div className="font-medium text-[var(--foreground)]">
-                    Đang giao cho: {selectedTask.assignee || "Chưa phân công"}
+                    Đang giao cho: {assigneeNames(selectedTask).join(", ") || "Chưa phân công"}
                   </div>
                   <div className="text-[12px]">
                     Công việc này chưa có lịch sử chuyển tiếp. Bấm &ldquo;Mở chi tiết &amp; Chuyển tiếp&rdquo; để bắt đầu chuyền việc qua các phòng ban.
@@ -288,7 +290,7 @@ export function TimelineView({
                         </div>
                         <div className="mt-1.5 flex items-center gap-1.5 font-semibold text-[var(--foreground)]">
                           <User className="h-3.5 w-3.5 shrink-0 text-[var(--notion-muted)]" />
-                          <span className="truncate">{h.assignee}</span>
+                          <span className="truncate">{assigneeNames(h).join(", ")}</span>
                         </div>
                         {dept && (
                           <div

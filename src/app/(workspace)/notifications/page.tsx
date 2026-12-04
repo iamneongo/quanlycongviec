@@ -1,5 +1,7 @@
 "use client";
 
+import { assigneeNames } from "@/lib/assignees";
+
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -385,7 +387,7 @@ export default function NotificationsPage() {
                               <span>
                                 Đang cầm:{" "}
                                 <strong className="text-[#2383e2]">
-                                  {relatedContext.task.assignee}
+                                  {assigneeNames(relatedContext.task).join(", ")}
                                 </strong>
                               </span>
                             )}
