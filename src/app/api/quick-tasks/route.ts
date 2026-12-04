@@ -29,7 +29,7 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try { const auth=await requireUser(); if(auth.error) return auth.error;
     const body=await request.json();
-    if (!body || typeof body.id!=="string" || !["done","reopen","convert"].includes(body.action) || (body.action==="convert" && typeof body.boardId!=="string")) return NextResponse.json({error:"Thao tác không hợp lệ."},{status:400});
-    return NextResponse.json({task:await updateQuickTask(auth.user,body.id,body.action,body.boardId)});
+    if (!body || typeof body.id!=="string" || !["done","reopen"].includes(body.action)) return NextResponse.json({error:"Thao tác không hợp lệ."},{status:400});
+    return NextResponse.json({task:await updateQuickTask(auth.user,body.id,body.action)});
   } catch(error) {return failure(error);}
 }

@@ -11,7 +11,7 @@ import { QuickTask, QuickTaskList } from "@/types/quickTask";
 function dayKey(offset=0) { const date=new Date(); date.setDate(date.getDate()+offset); return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`; }
 
 export default function QuickTasksPage() {
-  const {currentUser,users,boards,sidebarCollapsed,setSidebarCollapsed,confirm,refreshWorkspace}=useWorkspace();
+  const {currentUser,users,sidebarCollapsed,setSidebarCollapsed}=useWorkspace();
   const [title,setTitle]=useState("");
   const [assignee,setAssignee]=useState("");
   const recipient=assignee || currentUser?.id || "";
@@ -31,8 +31,6 @@ export default function QuickTasksPage() {
   const [undo,setUndo]=useState<QuickTask|null>(null);
   const [message,setMessage]=useState("");
   const [version,setVersion]=useState(0);
-  const [converting,setConverting]=useState<string|null>(null);
-  const [targetBoard,setTargetBoard]=useState("");
   const titleRef=useRef<HTMLInputElement>(null);
   const submission=useRef<{key:string;id:string}|null>(null);
   const inFlight=useRef(new Set<string>());
@@ -68,15 +66,14 @@ export default function QuickTasksPage() {
     }catch(e){setError(e instanceof Error?e.message:"Không giao được việc.");}finally{setSaving(false);}
   };
 
-  const act=async(task:QuickTask,action:"done"|"reopen"|"convert",boardId?:string)=>{
+  const act=async(task:QuickTask,action:"done"|"reopen")=>{
     if(inFlight.current.has(task.id))return;inFlight.current.add(task.id);setPending(new Set(inFlight.current));setError("");
     try{
-      const response=await fetch("/api/quick-tasks",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:task.id,action,boardId})});
+      const response=await fetch("/api/quick-tasks",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:task.id,action})});
       const result=await response.json();if(!response.ok)throw new Error(result.error);
       setData(previous=>({...previous,tasks:previous.tasks.filter(item=>item.id!==task.id),total:Math.max(0,previous.total-1)}));
       if(data.tasks.length===1&&page>0)setPage(previous=>previous-1);
-      if(action==="done"){setUndo(task);setMessage(`Đã xong: ${task.title}`);}else{setUndo(null);setMessage(action==="reopen"?"Đã mở lại việc.":"Đã chuyển việc vào bảng.");}
-      if(action==="convert"){setConverting(null);await refreshWorkspace();}
+      if(action==="done"){setUndo(task);setMessage(`Đã xong: ${task.title}`);}else{setUndo(null);setMessage("Đã mở lại việc.");}
       if(focusId)setFocusId(null);
       reload();
       return result.task as QuickTask;
@@ -114,8 +111,7 @@ export default function QuickTasksPage() {
           <button type="button" aria-label={task.completedAt?`Mở lại: ${task.title}`:`Xong: ${task.title}`} title={task.completedAt?"Mở lại việc":"Bấm để hoàn thành ngay"} disabled={pending.has(task.id)||Boolean(task.convertedTaskId)} onClick={()=>void act(task,task.completedAt?"reopen":"done")} className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--notion-border)] hover:border-[#2383e2] hover:text-[#2383e2] disabled:opacity-50 ${task.completedAt?"bg-[var(--notion-hover)]":""}`}>{pending.has(task.id)?<Loader2 className="h-3.5 w-3.5 animate-spin" />:<Check className="h-3.5 w-3.5" />}</button>
           <div className="min-w-0 flex-1"><button type="button" onClick={()=>setConversationId(task.id)} title="Mở trao đổi việc nhanh" className={`block w-full break-words text-left text-[14px] hover:text-[#2383e2] hover:underline ${task.completedAt?"text-[var(--notion-muted)] line-through":""}`}>{task.title}</button><p className="mt-0.5 text-[11px] text-[var(--notion-muted)]">{view==="sent"?`Giao cho ${task.assigneeName}`:`Từ ${task.creatorName}`}{task.dueDate&&<span className={!task.completedAt&&task.dueDate<dayKey()?"ml-2 text-red-600":"ml-2"}>Hạn {task.dueDate.split("-").reverse().join("/")}</span>}{task.completedAt&&<span className="ml-2">Xong {new Date(task.completedAt).toLocaleDateString("vi-VN")}</span>}</p>
             <button type="button" onClick={()=>setConversationId(task.id)} aria-label={`Trao đổi: ${task.title}${task.unreadCount ? `, ${task.unreadCount} tin chưa đọc` : ""}`} className="mt-1 inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] text-[var(--notion-muted)] hover:bg-[var(--notion-hover)] hover:text-[#2383e2]"><MessageCircle className="h-3 w-3" />{task.messageCount ? task.messageCount : "Trao đổi"}{Boolean(task.unreadCount)&&<span className="rounded bg-[#2383e2] px-1.5 text-white">{task.unreadCount} mới</span>}</button>
-            {task.convertedTaskId?<Link href={`/?board=${encodeURIComponent(task.convertedBoardId!)}&task=${encodeURIComponent(task.convertedTaskId)}`} className="text-[12px] text-[#2383e2]">Mở công việc trong bảng</Link>:task.creatorId===currentUser?.id&&<details className="mt-1 text-[11px] text-[var(--notion-muted)]"><summary className="w-fit cursor-pointer">Tùy chọn</summary><button type="button" onClick={()=>{setConverting(task.id);setTargetBoard(boards[0]?.id??"");}} className="py-1 text-[#2383e2]">Chuyển vào bảng…</button></details>}
-            {converting===task.id&&<div className="mt-2 flex flex-wrap gap-2"><select aria-label="Bảng nhận việc nhanh" value={targetBoard} onChange={e=>setTargetBoard(e.target.value)} className="max-w-full rounded border border-[var(--notion-border)] bg-[var(--background)] p-1 text-[12px]">{boards.map(b=><option key={b.id} value={b.id}>{b.title}</option>)}</select><button type="button" disabled={!targetBoard||pending.has(task.id)} onClick={async()=>{if(await confirm({title:"Chuyển việc vào bảng?",description:"Việc sẽ rời danh sách Việc nhanh và trở thành task trong bảng đã chọn.",confirmText:"Chuyển vào bảng",variant:"primary"}))void act(task,"convert",targetBoard);}} className="text-[12px] text-[#2383e2]">Chuyển</button><button type="button" onClick={()=>setConverting(null)} className="text-[12px]">Hủy</button></div>}
+            {task.convertedTaskId?<Link href={`/?board=${encodeURIComponent(task.convertedBoardId!)}&task=${encodeURIComponent(task.convertedTaskId)}`} className="text-[12px] text-[#2383e2]">Mở công việc trong bảng</Link>:null}
           </div>
           {!task.completedAt&&<button type="button" disabled={pending.has(task.id)||Boolean(task.convertedTaskId)} onClick={()=>void act(task,"done")} className="shrink-0 rounded px-2 py-1 text-[12px] font-medium text-[#2383e2] hover:bg-[var(--notion-hover)] disabled:opacity-50">Xong</button>}
         </div>
