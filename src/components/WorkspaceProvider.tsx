@@ -494,7 +494,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
   return (
     <WorkspaceContext.Provider value={value}>
-      <div className="flex h-screen w-screen overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
+      <div data-workspace-shell data-workspace-page={activeRoute} className="flex h-screen w-screen overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
         {saveError && (
           <div role="alert" className="fixed bottom-4 right-4 z-[100] max-w-sm rounded-lg border border-red-300 bg-white p-4 text-sm text-red-800 shadow-xl dark:bg-[#2b2020] dark:text-red-200">
             <p>{saveError}</p>

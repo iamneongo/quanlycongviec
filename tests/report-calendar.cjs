@@ -181,3 +181,56 @@ assert.equal(
 console.log(
   "PASS: calendar workload, role visibility, shared recipients, legacy completion, overdue and VN week boundaries",
 );
+const { dayWork, UNASSIGNED_PERSON, matchesReportPerson } =
+  load("lib/reportCalendar");
+const groupedWork = {
+  ...items[0],
+  events: [
+    { date: "2026-12-02", label: "Được giao", people: ["An"] },
+    { date: "2026-12-02", label: "Được giao", people: ["An"] },
+    { date: "2026-12-02", label: "Nhận việc", people: ["An"] },
+    { date: "2026-12-02", label: "Hoàn thành", people: ["Bình"] },
+    { date: "2026-12-03", label: "Hạn chót", people: ["An"] },
+  ],
+};
+const grouped = dayWork([groupedWork], "2026-12-02");
+assert.equal(
+  grouped.length,
+  1,
+  "Same-day milestones do not duplicate task cards",
+);
+assert.equal(
+  grouped[0].events.length,
+  3,
+  "Drop duplicate milestones but retain handoff, receipt and completion",
+);
+assert.equal(
+  grouped[0].events.find((e) => e.label === "Hoàn thành").people[0],
+  "Bình",
+  "Keep attribution for each event",
+);
+assert.equal(
+  dayWork([groupedWork], "2026-12-02", "An")[0].events.length,
+  2,
+  "Personal calendar filters each event participant",
+);
+assert.equal(
+  dayWork([groupedWork], "2026-12-02", "An", true).length,
+  0,
+  "Milestones view does not leak another person completion",
+);
+assert.equal(
+  dayWork([groupedWork], "2026-12-02", "", true)[0].events[0].label,
+  "Hoàn thành",
+  "Deadline and completion mode excludes assignment noise",
+);
+assert.equal(matchesReportPerson([], UNASSIGNED_PERSON), true);
+assert.equal(matchesReportPerson(["An"], UNASSIGNED_PERSON), false);
+assert.equal(
+  workload([{ ...items[0], people: [] }], days, UNASSIGNED_PERSON).open,
+  1,
+  "Unassigned work reconciles the company total",
+);
+console.log(
+  "PASS: grouped calendar entries, per-event attribution, milestone filter and unassigned workload",
+);

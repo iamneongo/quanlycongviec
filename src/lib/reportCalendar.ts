@@ -116,8 +116,65 @@ export function calendarWork(
   return result;
 }
 
+export const UNASSIGNED_PERSON = "__unassigned__";
+
+export function matchesReportPerson(people: string[], person: string) {
+  return (
+    !person ||
+    (person === UNASSIGNED_PERSON
+      ? people.length === 0
+      : people.includes(person))
+  );
+}
+
+export interface DayWork {
+  work: CalendarWork;
+  events: CalendarWork["events"];
+  people: string[];
+}
+
+// One task per day, while retaining who participated in each individual event.
+export function dayWork(
+  items: CalendarWork[],
+  date: string,
+  person = "",
+  milestonesOnly = false,
+): DayWork[] {
+  const result: DayWork[] = [];
+  for (const work of items) {
+    const events = work.events.filter(
+      (event) =>
+        event.date === date &&
+        matchesReportPerson(event.people, person) &&
+        (!milestonesOnly ||
+          event.label === "Hạn chót" ||
+          event.label === "Hoàn thành"),
+    );
+    const seen = new Set<string>();
+    const unique = events.filter((event) => {
+      const key = JSON.stringify([event.label, [...event.people].sort()]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (unique.length)
+      result.push({
+        work,
+        events: unique,
+        people: [...new Set(unique.flatMap((event) => event.people))],
+      });
+  }
+  return result.sort(
+    (a, b) =>
+      Number(b.work.overdue) - Number(a.work.overdue) ||
+      Number(b.events.some((e) => e.label === "Hạn chót")) -
+        Number(a.events.some((e) => e.label === "Hạn chót")) ||
+      a.work.title.localeCompare(b.work.title, "vi"),
+  );
+}
+
 export function workload(items: CalendarWork[], days: string[], person = "") {
-  const mine = items.filter((t) => !person || t.people.includes(person));
+  const mine = items.filter((t) => matchesReportPerson(t.people, person));
   const open = mine.filter((t) => t.status !== "done");
   return {
     open: open.length,
