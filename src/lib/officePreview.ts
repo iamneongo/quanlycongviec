@@ -84,7 +84,7 @@ async function convert(source: string, extension: string, cacheFile: string) {
           HOME: work,
           TMPDIR: work,
           LANG: "C.UTF-8",
-          SAL_USE_VCLPLUGIN: "gen",
+          SAL_USE_VCLPLUGIN: "svp",
         },
       },
     );
