@@ -388,8 +388,6 @@ export function TaskModal({
   const [assigneeDraft,setAssigneeDraft]=useState<string[]|null>(null);
   const [handoffChecklist, setHandoffChecklist] = useState<Subtask[]>([]);
   const [handoffItemTitle,setHandoffItemTitle] = useState("");
-  const [handoffResult, setHandoffResult] = useState("");
-  const [handoffKind, setHandoffKind] = useState<"handoff" | "revision">("handoff");
   const [isCompleting, setIsCompleting] = useState(false);
   const [finalDocumentId, setFinalDocumentId] = useState("");
   const [completionResult, setCompletionResult] = useState("");
@@ -725,9 +723,8 @@ export function TaskModal({
         ? {
             ...h,
             completedAt: now,
-            result: handoffResult.trim() || h.result,
             subtasks: task.subtasks,
-            kind: handoffKind,
+            kind: "handoff",
           }
         : h
     );
@@ -759,7 +756,7 @@ export function TaskModal({
         ...(handoffs.length===0 && task.subtasks.length>0 ? [makeHistory("checklist","Checklist khởi tạo trước bàn giao: "+task.subtasks.map(item=>(item.completed?"[x] ":"[ ] ")+item.title).join("; "),actorName,"Khởi tạo")] : []),
         makeHistory(
           "handoff",
-          `${handoffKind === "revision" ? "Yêu cầu chỉnh sửa" : "Chuyển tiếp"} ${nextCode} cho ${handoffAssignees.join(", ")}${
+          `Chuyển tiếp ${nextCode} cho ${handoffAssignees.join(", ")}${
             nextDept ? ` (${nextDept.name})` : ""
           }${inheritedDocuments.length > 0 ? `, kế thừa ${inheritedDocuments.length} tài liệu` : ""}`,
           actorName,
@@ -771,8 +768,6 @@ export function TaskModal({
     setHandoffAssignees([]);
     setHandoffChecklist([]);
     setHandoffItemTitle("");
-    setHandoffResult("");
-    setHandoffKind("handoff");
     setIsHandingOff(false);
   };
 
@@ -1570,29 +1565,6 @@ export function TaskModal({
                     className="w-full py-1.5 text-[12.5px]"
                   />
                 </div>
-                {handoffs.length > 0 && (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_170px]">
-                    <input
-                      type="text"
-                      value={handoffResult}
-                      onChange={(e) => setHandoffResult(e.target.value)}
-                      placeholder="Kết quả đã thực hiện ở bước hiện tại (tùy chọn)..."
-                      className="rounded-md border border-[var(--notion-border)] bg-transparent px-2.5 py-1.5 text-[12.5px] outline-none focus:border-[#2383e2]"
-                    />
-                    <CustomSelect
-                      value={handoffKind}
-                      searchable={false}
-                      onChange={(val) =>
-                        setHandoffKind(val as "handoff" | "revision")
-                      }
-                      options={[
-                        { value: "handoff", label: "➡️ Bàn giao" },
-                        { value: "revision", label: "↩️ Yêu cầu sửa" },
-                      ]}
-                      className="w-full py-1.5 text-[12.5px]"
-                    />
-                  </div>
-                )}
 
                 <div className="rounded-md border border-[var(--notion-border)] p-3">
                   <h4 className="text-[12px] font-semibold">Danh sách việc cần làm cho người nhận</h4>
