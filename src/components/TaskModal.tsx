@@ -387,7 +387,8 @@ export function TaskModal({
   const handoffAssignee=handoffAssignees[0]??"";
   const [assigneeDraft,setAssigneeDraft]=useState<string[]|null>(null);
   const [handoffDeptId, setHandoffDeptId] = useState(defaultDepartmentId);
-  const [handoffNote, setHandoffNote] = useState("");
+  const [handoffChecklist, setHandoffChecklist] = useState<Subtask[]>([]);
+  const [handoffItemTitle,setHandoffItemTitle] = useState("");
   const [handoffResult, setHandoffResult] = useState("");
   const [handoffKind, setHandoffKind] = useState<"handoff" | "revision">("handoff");
   const [isCompleting, setIsCompleting] = useState(false);
@@ -524,6 +525,10 @@ export function TaskModal({
     );
   };
 
+  const updateChecklist = (items: Subtask[], detail: string) => {
+    onUpdate({...task,subtasks:items,handoffs:handoffs.map(step=>step.id===activeHandoff?.id?{...step,subtasks:items}:step),history:[...(task.history??[]),makeHistory("checklist",detail)]});
+  };
+
   const handleAddSubtask = (e: React.FormEvent) => {
     e.preventDefault();
     const title = newSubtaskTitle.trim();
@@ -533,10 +538,8 @@ export function TaskModal({
       title,
       completed: false,
     };
-    updateFieldWithHistory(
-      "subtasks",
+    updateChecklist(
       [...task.subtasks, newItem],
-      "checklist",
       `Thêm việc nhỏ "${title}" vào danh sách cần làm`
     );
     setNewSubtaskTitle("");
@@ -725,6 +728,7 @@ export function TaskModal({
             ...h,
             completedAt: now,
             result: handoffResult.trim() || h.result,
+            subtasks: task.subtasks,
             kind: handoffKind,
           }
         : h
@@ -737,7 +741,8 @@ export function TaskModal({
       assignee: targetName,
       assignees: handoffAssignees,
       departmentId: handoffDeptId || defaultDepartmentId || departments[0]?.id || "",
-      note: handoffNote.trim() || "Chuyển tiếp xử lý bước tiếp theo.",
+      note: "",
+      subtasks: [...handoffChecklist,...(handoffItemTitle.trim()?[{id:createUniqueId("st"),title:handoffItemTitle.trim(),completed:false}]:[])].map(item=>({...item,completed:false})),
       documents: docs,
       startedAt: now,
       handedOffBy: prevHolder,
@@ -749,9 +754,11 @@ export function TaskModal({
       assignee: targetName,
       assignees: handoffAssignees,
       handoffs: [...updatedHistory, nextEntry],
+      subtasks: nextEntry.subtasks ?? [],
       documents: docs,
       history: [
         ...(task.history ?? []),
+        ...(handoffs.length===0 && task.subtasks.length>0 ? [makeHistory("checklist","Checklist khởi tạo trước bàn giao: "+task.subtasks.map(item=>(item.completed?"[x] ":"[ ] ")+item.title).join("; "),actorName,"Khởi tạo")] : []),
         makeHistory(
           "handoff",
           `${handoffKind === "revision" ? "Yêu cầu chỉnh sửa" : "Chuyển tiếp"} ${nextCode} cho ${handoffAssignees.join(", ")}${
@@ -764,7 +771,8 @@ export function TaskModal({
     });
 
     setHandoffAssignees([]);
-    setHandoffNote("");
+    setHandoffChecklist([]);
+    setHandoffItemTitle("");
     setHandoffResult("");
     setHandoffKind("handoff");
     setIsHandingOff(false);
@@ -1398,6 +1406,81 @@ export function TaskModal({
               </p>
             )}
 
+          {/* Subtasks / Checklist */}
+          <div className="mt-6">
+            <div className="mb-2.5 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CheckSquare className="h-4 w-4 text-[var(--notion-muted)]" />
+                <h3 className="text-[13px] font-semibold text-[var(--foreground)]">
+                  Việc cần làm · {activeHandoff?.stepCode ?? "Khởi tạo"}
+                </h3>
+              </div>
+              {task.subtasks.length > 0 && (
+                <span className="text-[12px] text-[var(--notion-muted)]">
+                  {completedCount}/{task.subtasks.length} hoàn thành
+                </span>
+              )}
+            </div>
+
+            {task.subtasks.length > 0 && (
+              <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-[var(--notion-hover)]">
+                <div
+                  className="h-full rounded-full bg-[#448361] transition-all duration-300"
+                  style={{
+                    width: `${Math.round(
+                      (completedCount / task.subtasks.length) * 100
+                    )}%`,
+                  }}
+                />
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              {task.subtasks.map((sub) => (
+                <div
+                  key={sub.id}
+                  className="group flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-[var(--notion-hover)]"
+                >
+                  <label className="flex flex-1 cursor-pointer items-center gap-2.5 text-[13px]">
+                    <input
+                      type="checkbox"
+                      checked={sub.completed}
+                      onChange={() => toggleSubtask(sub.id)}
+                      className="h-4 w-4 rounded border-[var(--notion-border)] accent-[#2383e2]"
+                    />
+                    <span
+                      className={
+                        sub.completed
+                          ? "line-through text-[var(--notion-muted)]"
+                          : "text-[var(--foreground)]"
+                      }
+                    >
+                      {sub.title}
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => deleteSubtask(sub.id)}
+                    className="rounded p-1 text-[var(--notion-muted)] opacity-0 hover:text-[#e03e3e] group-hover:opacity-100"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <form onSubmit={handleAddSubtask} className="mt-2 flex items-center gap-2">
+              <Plus className="h-4 w-4 text-[var(--notion-muted)]" />
+              <input
+                type="text"
+                value={newSubtaskTitle}
+                onChange={(e) => setNewSubtaskTitle(e.target.value)}
+                placeholder="Thêm việc nhỏ cần làm và nhấn Enter..."
+                className="flex-1 bg-transparent py-1 text-[13px] text-[var(--foreground)] placeholder:text-[var(--notion-muted)] outline-none"
+              />
+            </form>
+          </div>
+
             {isCompleting && canPerformHandoffOrComplete && (
               <div className="mt-3 space-y-2.5 rounded-lg border border-[#448361]/40 bg-[var(--background)] p-3 shadow-xs">
                 <div className="text-[12px] font-semibold text-[#2c6b41]">
@@ -1527,13 +1610,12 @@ export function TaskModal({
                   </div>
                 )}
 
-                <textarea
-                  rows={2}
-                  value={handoffNote}
-                  onChange={(e) => setHandoffNote(e.target.value)}
-                  placeholder="Nhắn nhủ / yêu cầu cho bước tiếp theo..."
-                  className="w-full resize-none rounded-md border border-[var(--notion-border)] bg-transparent px-2.5 py-1.5 text-[12.5px] outline-none focus:border-[#2383e2]"
-                />
+                <div className="rounded-md border border-[var(--notion-border)] p-3">
+                  <h4 className="text-[12px] font-semibold">Danh sách việc cần làm cho người nhận</h4>
+                  <p className="mt-1 text-[11px] text-[var(--notion-muted)]">Các đầu việc của lần chuyển tiếp này. Người nhận đánh dấu khi xử lý xong.</p>
+                  <ul className="mt-2 space-y-1">{handoffChecklist.map(item=><li key={item.id} className="flex items-start gap-2 text-[12px]"><CheckSquare className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--notion-muted)]" /><span className="min-w-0 flex-1 break-words">{item.title}</span><button type="button" aria-label={"Bỏ đầu việc "+item.title} onClick={()=>setHandoffChecklist(items=>items.filter(entry=>entry.id!==item.id))}><X className="h-3.5 w-3.5" /></button></li>)}</ul>
+                  <div className="mt-2 flex gap-2"><input aria-label="Đầu việc cho người nhận" value={handoffItemTitle} onChange={e=>setHandoffItemTitle(e.target.value)} placeholder="Nhập đầu việc rồi nhấn Enter..." className="min-w-0 flex-1 rounded border border-[var(--notion-border)] bg-transparent px-2 py-1 text-[12px]" onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();const title=handoffItemTitle.trim();if(title){setHandoffChecklist(items=>[...items,{id:createUniqueId("st"),title,completed:false}]);setHandoffItemTitle("");}}}} /><button type="button" className="text-[12px] text-[#2383e2]" disabled={!handoffItemTitle.trim()} onClick={()=>{const title=handoffItemTitle.trim();if(title){setHandoffChecklist(items=>[...items,{id:createUniqueId("st"),title,completed:false}]);setHandoffItemTitle("");}}}>Thêm</button></div>
+                </div>
                 {inheritedDocuments.length > 0 && (
                   <div className="rounded-md border border-[var(--notion-border)] p-2.5">
                     <p className="text-[12px] font-medium">Tài liệu người nhận sẽ kế thừa ({inheritedDocuments.length})</p>
@@ -1624,6 +1706,7 @@ export function TaskModal({
                           ↩ Yêu cầu chỉnh sửa
                         </span>
                       )}
+                      {h.subtasks && h.id !== activeHandoff?.id && <div className="mt-2 text-[12px]"><p className="font-medium">Việc cần làm ({h.subtasks.filter(item=>item.completed).length}/{h.subtasks.length})</p><ul className="mt-1 space-y-1">{h.subtasks.map(item=><li key={item.id} className={item.completed?"text-[var(--notion-muted)] line-through":""}>{item.completed?"✓":"○"} {item.title}</li>)}</ul></div>}
                       {h.note && (
                         <p className="mt-1 text-[12px] text-[var(--foreground)]/85">
                           {h.note}
@@ -1842,80 +1925,6 @@ export function TaskModal({
             </div>
           </div>
 
-          {/* Subtasks / Checklist */}
-          <div className="mt-6">
-            <div className="mb-2.5 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <CheckSquare className="h-4 w-4 text-[var(--notion-muted)]" />
-                <h3 className="text-[13px] font-semibold text-[var(--foreground)]">
-                  Danh sách việc cần làm
-                </h3>
-              </div>
-              {task.subtasks.length > 0 && (
-                <span className="text-[12px] text-[var(--notion-muted)]">
-                  {completedCount}/{task.subtasks.length} hoàn thành
-                </span>
-              )}
-            </div>
-
-            {task.subtasks.length > 0 && (
-              <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-[var(--notion-hover)]">
-                <div
-                  className="h-full rounded-full bg-[#448361] transition-all duration-300"
-                  style={{
-                    width: `${Math.round(
-                      (completedCount / task.subtasks.length) * 100
-                    )}%`,
-                  }}
-                />
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              {task.subtasks.map((sub) => (
-                <div
-                  key={sub.id}
-                  className="group flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-[var(--notion-hover)]"
-                >
-                  <label className="flex flex-1 cursor-pointer items-center gap-2.5 text-[13px]">
-                    <input
-                      type="checkbox"
-                      checked={sub.completed}
-                      onChange={() => toggleSubtask(sub.id)}
-                      className="h-4 w-4 rounded border-[var(--notion-border)] accent-[#2383e2]"
-                    />
-                    <span
-                      className={
-                        sub.completed
-                          ? "line-through text-[var(--notion-muted)]"
-                          : "text-[var(--foreground)]"
-                      }
-                    >
-                      {sub.title}
-                    </span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => deleteSubtask(sub.id)}
-                    className="rounded p-1 text-[var(--notion-muted)] opacity-0 hover:text-[#e03e3e] group-hover:opacity-100"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            <form onSubmit={handleAddSubtask} className="mt-2 flex items-center gap-2">
-              <Plus className="h-4 w-4 text-[var(--notion-muted)]" />
-              <input
-                type="text"
-                value={newSubtaskTitle}
-                onChange={(e) => setNewSubtaskTitle(e.target.value)}
-                placeholder="Thêm việc nhỏ cần làm và nhấn Enter..."
-                className="flex-1 bg-transparent py-1 text-[13px] text-[var(--foreground)] placeholder:text-[var(--notion-muted)] outline-none"
-              />
-            </form>
-          </div>
             </>
           ) : (
           /* Task Activity History */

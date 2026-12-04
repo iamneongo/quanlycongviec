@@ -89,6 +89,7 @@ export interface TimelineStep {
 }
 
 export interface HandoffEntry {
+  subtasks?: Subtask[];
   assignees?: string[];
   id: string;
   stepCode: string; // B1, B2, B3...
