@@ -11,7 +11,7 @@ import { QuickTask, QuickTaskList } from "@/types/quickTask";
 function dayKey(offset=0) { const date=new Date(); date.setDate(date.getDate()+offset); return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`; }
 
 export default function QuickTasksPage() {
-  const {currentUser,users,sidebarCollapsed,setSidebarCollapsed}=useWorkspace();
+  const {currentUser,users,sidebarCollapsed,setSidebarCollapsed,confirm}=useWorkspace();
   const [title,setTitle]=useState("");
   const [assignees,setAssignees]=useState<string[]|null>(null);
   const recipients=assignees ?? (currentUser?.id ? [currentUser.id] : []);
@@ -70,6 +70,7 @@ export default function QuickTasksPage() {
   const act=async(task:QuickTask,action:"done"|"reopen")=>{
     if(inFlight.current.has(task.id))return;inFlight.current.add(task.id);setPending(new Set(inFlight.current));setError("");
     try{
+      if(action==="done"&&!await confirm({title:"Hoàn thành việc này?",description:`Xác nhận hoàn thành "${task.title}"? Việc sẽ chuyển sang mục Đã xong cho tất cả người được giao.`,confirmText:"Xác nhận hoàn thành",cancelText:"Hủy",variant:"primary"}))return;
       const response=await fetch("/api/quick-tasks",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:task.id,action})});
       const result=await response.json();if(!response.ok)throw new Error(result.error);
       setData(previous=>({...previous,tasks:previous.tasks.filter(item=>item.id!==task.id),total:Math.max(0,previous.total-1)}));
