@@ -551,12 +551,10 @@ export function TaskModal({
   const toggleSubtask = (subtaskId: string) => {
     const sub = task.subtasks.find((s) => s.id === subtaskId);
     if (!sub) return;
-    updateFieldWithHistory(
-      "subtasks",
+    updateChecklist(
       task.subtasks.map((s) =>
         s.id === subtaskId ? { ...s, completed: !s.completed } : s
       ),
-      "checklist",
       `${sub.completed ? "Bỏ đánh dấu" : "Đánh dấu hoàn thành"} việc nhỏ "${sub.title}"`
     );
   };
@@ -572,10 +570,8 @@ export function TaskModal({
       });
       if (!ok) return;
     }
-    updateFieldWithHistory(
-      "subtasks",
+    updateChecklist(
       task.subtasks.filter((s) => s.id !== subtaskId),
-      "checklist",
       `Xóa việc nhỏ "${sub?.title ?? ""}" khỏi danh sách cần làm`
     );
   };
