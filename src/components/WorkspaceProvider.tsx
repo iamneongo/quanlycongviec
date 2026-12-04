@@ -269,6 +269,10 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     async (boardId: string) => {
       if (boards.length <= 1) return;
       const target = boards.find((b) => b.id === boardId);
+      if (target?.tasks.some(task => !currentUser || task.createdById !== currentUser.id)) {
+        await confirm({ title: "Không thể xóa bảng việc", description: "Bảng chứa công việc do người khác tạo. Chỉ người tạo được xóa công việc của họ.", confirmText: "Đã hiểu" });
+        return;
+      }
       const ok = await confirm({
         title: "Xóa công trình?",
         description: `Công trình "${target?.title ?? ""}" và toàn bộ ${
@@ -285,7 +289,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         setActiveBoardId(remaining[0]?.id ?? "");
       }
     },
-    [boards, activeBoardId, setBoards, confirm]
+    [boards, activeBoardId, setBoards, confirm, currentUser]
   );
 
   const handleLogout = useCallback(async () => {

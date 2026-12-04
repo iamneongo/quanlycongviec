@@ -12,7 +12,7 @@ import {
 } from "@/types/board";
 import { hashPassword, verifyPassword } from "@/lib/auth";
 import { getTaskCompletedAt, isTaskVisibleToUser } from "@/lib/taskMetrics";
-import { forbiddenProtectedTaskField } from "@/lib/taskPermissions";
+import { forbiddenProtectedTaskField, isTaskCreator } from "@/lib/taskPermissions";
 
 declare global {
   var __pgPool: Pool | undefined;
@@ -804,6 +804,17 @@ export async function saveWorkspaceToDb(
   options: { expectedRevision?: number; actor?: StaffUser; resetDepartments?: boolean } = {}
 ): Promise<number> {
   const current = await loadWorkspaceFromDb();
+  if (options.actor) {
+    const nextLocations = new Map(boards.flatMap(board => board.tasks.map(task => [task.id, board.id] as const)));
+    for (const board of current.boards) for (const task of board.tasks) {
+      // Member GET responses omit invisible tasks; absence must keep those tasks.
+      const omittedHidden = options.actor.role === "member" && !isTaskVisibleToUser(task, options.actor);
+      if (omittedHidden || isTaskCreator(task, options.actor)) continue;
+      const nextBoard = nextLocations.get(task.id);
+      if (!nextBoard) throw new WorkspacePermissionError("Chỉ người tạo công việc được xóa công việc.");
+      if (nextBoard !== board.id) throw new WorkspacePermissionError("Chỉ người tạo công việc được chuyển công việc sang bảng khác.");
+    }
+  }
   if (options.actor?.role === "member") {
     if (stableStringify(current.boards.map(boardMetadata)) !==
         stableStringify(boards.map(boardMetadata))) {

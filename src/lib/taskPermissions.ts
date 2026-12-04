@@ -32,6 +32,13 @@ export function forbiddenProtectedTaskField(
 ): string | null {
   if (isTaskCreator(previous, actor)) return null;
 
+  if (previous.title !== next.title) return "tên công việc";
+  if (previous.description !== next.description) return "mô tả công việc";
+  if (JSON.stringify(previous.tags ?? []) !== JSON.stringify(next.tags ?? [])) return "nhãn công việc";
+  if ((previous.departmentId ?? "") !== (next.departmentId ?? "")) return "phòng ban công việc";
+  if ((previous.stepId ?? "") !== (next.stepId ?? "")) return "giai đoạn công việc";
+  if ((previous.folderName ?? "") !== (next.folderName ?? "")) return "tên thư mục";
+  if (previous.createdAt !== next.createdAt) return "ngày tạo công việc";
   if (previous.priority !== next.priority) return "độ ưu tiên";
   if ((previous.dueDate ?? "") !== (next.dueDate ?? "")) return "hạn chót";
   if ((previous.sponsor ?? "") !== (next.sponsor ?? "")) return "người chủ trì";

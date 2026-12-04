@@ -24,6 +24,7 @@ type TaskDescriptionEditorProps = {
   onFocus?: () => void;
   onBlur?: () => void;
   compact?: boolean;
+  readOnly?: boolean;
 };
 
 export default function TaskDescriptionEditor({
@@ -32,6 +33,7 @@ export default function TaskDescriptionEditor({
   onFocus,
   onBlur,
   compact = false,
+  readOnly = false,
 }: TaskDescriptionEditorProps) {
   const callbacks = useRef({ onChange, onFocus, onBlur });
   const currentValue = useRef(value);
@@ -44,6 +46,7 @@ export default function TaskDescriptionEditor({
   }, [onChange, onFocus, onBlur]);
 
   const editor = useEditor({
+    editable: !readOnly,
     extensions: [
       StarterKit.configure({
         heading: { levels: [2] },
@@ -74,6 +77,7 @@ export default function TaskDescriptionEditor({
     onBlur: () => callbacks.current.onBlur?.(),
   });
 
+  useEffect(() => { editor?.setEditable(!readOnly); }, [editor, readOnly]);
   useEffect(() => {
     if (editor && value !== currentValue.current) {
       currentValue.current = value;
@@ -129,7 +133,7 @@ export default function TaskDescriptionEditor({
 
   return (
     <div className="overflow-hidden rounded-lg border border-[var(--notion-border)] bg-[var(--notion-card)] focus-within:border-[#2383e2]">
-      <div className="flex flex-wrap items-center gap-0.5 border-b border-[var(--notion-border)] px-2 py-1">
+      {!readOnly && <div className="flex flex-wrap items-center gap-0.5 border-b border-[var(--notion-border)] px-2 py-1">
         <button type="button" title="In đậm" aria-label="In đậm" aria-pressed={state?.bold ?? false} className={buttonClass(state?.bold ?? false)} onMouseDown={(event) => event.preventDefault()} onClick={() => editor?.chain().focus().toggleBold().run()}><Bold className="h-3.5 w-3.5" /></button>
         <button type="button" title="In nghiêng" aria-label="In nghiêng" aria-pressed={state?.italic ?? false} className={buttonClass(state?.italic ?? false)} onMouseDown={(event) => event.preventDefault()} onClick={() => editor?.chain().focus().toggleItalic().run()}><Italic className="h-3.5 w-3.5" /></button>
         <button type="button" title="Gạch chân" aria-label="Gạch chân" aria-pressed={state?.underline ?? false} className={buttonClass(state?.underline ?? false)} onMouseDown={(event) => event.preventDefault()} onClick={() => editor?.chain().focus().toggleUnderline().run()}><Underline className="h-3.5 w-3.5" /></button>
@@ -139,8 +143,8 @@ export default function TaskDescriptionEditor({
         <button type="button" title="Danh sách đánh số" aria-label="Danh sách đánh số" aria-pressed={state?.orderedList ?? false} className={buttonClass(state?.orderedList ?? false)} onMouseDown={(event) => event.preventDefault()} onClick={() => editor?.chain().focus().toggleOrderedList().run()}><ListOrdered className="h-4 w-4" /></button>
         <span className="mx-1 h-4 w-px bg-[var(--notion-border)]" />
         <button type="button" title="Chèn hoặc sửa liên kết" aria-label="Chèn hoặc sửa liên kết" aria-pressed={state?.link ?? false} className={buttonClass(state?.link ?? false)} onMouseDown={(event) => event.preventDefault()} onClick={openLinkEditor}><Link2 className="h-3.5 w-3.5" /></button>
-      </div>
-      {linkOpen && (
+      </div>}
+      {!readOnly && linkOpen && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--notion-border)] px-2 py-1.5">
           <input
             type="text"

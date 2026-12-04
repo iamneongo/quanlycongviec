@@ -433,6 +433,7 @@ export function TaskModal({
   ): TaskHistoryEntry => createHistoryEntry(action, actor, detail, stepCode);
 
   const updateField = <K extends keyof Task>(key: K, value: Task[K]) => {
+    if (!canEditProtectedFields && ["title", "description", "tags", "folderName", "departmentId", "stepId"].includes(key)) return;
     onUpdate({ ...task, [key]: value });
   };
 
@@ -442,6 +443,7 @@ export function TaskModal({
     action: TaskHistoryEntry["action"],
     detail: string
   ) => {
+    if (!canEditProtectedFields && ["title", "description", "tags", "folderName", "departmentId", "stepId"].includes(key)) return;
     onUpdate({
       ...task,
       [key]: value,
@@ -455,6 +457,7 @@ export function TaskModal({
   };
 
   const saveTitle = () => {
+    if (!canEditProtectedFields) return;
     const nextTitle = titleDraft?.trim();
     if (!nextTitle || !titleChanged) return;
     onUpdate({
@@ -898,7 +901,7 @@ export function TaskModal({
                 Xem tiến độ
               </button>
             )}
-            <button
+            {canEditProtectedFields && <button
               type="button"
               onClick={() => onDelete(task.id)}
               title="Xóa công việc"
@@ -906,7 +909,7 @@ export function TaskModal({
             >
               <Trash2 className="h-3.5 w-3.5" />
               Xóa
-            </button>
+            </button>}
             <button
               type="button"
               onClick={onClose}
@@ -957,7 +960,8 @@ export function TaskModal({
             <div className="flex items-center gap-2">
               <input
                 ref={titleInputRef}
-                aria-label="Tên công việc, bấm để chỉnh sửa"
+                aria-label={canEditProtectedFields ? "Tên công việc, bấm để chỉnh sửa" : "Tên công việc (chỉ người tạo được sửa)"}
+                readOnly={!canEditProtectedFields}
                 type="text"
                 value={titleDraft ?? task.title}
                 onChange={(e) => setTitleDraft(e.target.value)}
@@ -972,16 +976,16 @@ export function TaskModal({
                 placeholder="Tên công việc..."
                 className="min-w-0 flex-1 bg-transparent text-[24px] font-bold leading-tight text-[var(--foreground)] placeholder:text-[var(--notion-muted)] outline-none"
               />
-              {titleChanged ? (
+              {canEditProtectedFields && (titleChanged ? (
                 <>
                   <button type="button" disabled={!titleDraft?.trim()} onClick={saveTitle} className="rounded-md bg-[#2383e2] px-2.5 py-1 text-[12px] font-medium text-white hover:bg-[#1b6ec2] disabled:cursor-not-allowed disabled:opacity-50">Lưu</button>
                   <button type="button" onClick={() => setTitleDraft(null)} className="rounded-md border border-[var(--notion-border)] px-2.5 py-1 text-[12px] hover:bg-[var(--notion-hover)]">Hủy</button>
                 </>
               ) : (
                 <button type="button" aria-label="Sửa tên công việc" title="Sửa tên công việc" onClick={() => titleInputRef.current?.focus()} className="rounded-md p-1.5 text-[var(--notion-muted)] hover:bg-[var(--notion-card)] hover:text-[#2383e2]"><Pencil className="h-4 w-4" /></button>
-              )}
+              ))}
             </div>
-            <p className="mt-0.5 text-[11px] text-[var(--notion-muted)]">{titleChanged ? "Tên mới chưa được lưu" : "Bấm vào tiêu đề hoặc biểu tượng bút để đổi tên"}</p>
+            <p className="mt-0.5 text-[11px] text-[var(--notion-muted)]">{!canEditProtectedFields ? "Thông tin công việc chỉ người tạo được chỉnh sửa." : titleChanged ? "Tên mới chưa được lưu" : "Bấm vào tiêu đề hoặc biểu tượng bút để đổi tên"}</p>
           </div>
 
           <div className="mt-5">
@@ -989,6 +993,7 @@ export function TaskModal({
               Mô tả chi tiết công việc
             </h3>
             <TaskDescriptionEditor
+              readOnly={!canEditProtectedFields}
               key={task.id}
               value={task.description}
               onFocus={() => {
@@ -996,7 +1001,7 @@ export function TaskModal({
               }}
               onChange={(value) => updateField("description", value)}
               onBlur={() => {
-                if (descOnFocusRef.current !== task.description) {
+                if (canEditProtectedFields && descOnFocusRef.current !== task.description) {
                   onUpdate({
                     ...task,
                     history: [
@@ -1012,7 +1017,7 @@ export function TaskModal({
           {/* Notion-style Properties Grid */}
           {!canEditProtectedFields && (
             <p className="mt-5 text-[11.5px] text-[var(--notion-muted)]">
-              Chỉ người tạo công việc được sửa trạng thái, độ ưu tiên, hạn chót và người phụ trách.
+              Chỉ người tạo được sửa thông tin và xóa công việc. Bạn vẫn có thể xử lý checklist, tài liệu và chuyển tiếp theo quyền được giao.
             </p>
           )}
           <div className="mt-6 space-y-2.5 text-[13px]">
@@ -1215,7 +1220,7 @@ export function TaskModal({
               <div className="space-y-2">
                 {task.tags.length === 0 ? (
                   <div className="pt-1 text-[12px] text-[var(--notion-muted)]">
-                    Chưa có nhãn nào (nhập bên dưới để thêm)
+                    {canEditProtectedFields ? "Chưa có nhãn nào (nhập bên dưới để thêm)" : "Chưa có nhãn"}
                   </div>
                 ) : (
                   <div className="flex flex-wrap gap-1.5">
@@ -1224,7 +1229,7 @@ export function TaskModal({
                         key={tag.id}
                         className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11.5px] font-medium ${TAG_COLOR_STYLES[tag.color]}`}
                       >
-                        {editingTagId === tag.id ? (
+                        {canEditProtectedFields && editingTagId === tag.id ? (
                           <input
                             autoFocus
                             value={editingTagLabel}
@@ -1240,13 +1245,14 @@ export function TaskModal({
                           <>
                             <button
                               type="button"
+                              disabled={!canEditProtectedFields}
                               onClick={() => handleCycleTagColor(tag)}
                               title="Bấm để đổi màu nhãn"
                               className="cursor-pointer font-medium"
                             >
                               {tag.label}
                             </button>
-                            <button
+                            {canEditProtectedFields && <><button
                               type="button"
                               onClick={() => {
                                 setEditingTagId(tag.id);
@@ -1264,7 +1270,7 @@ export function TaskModal({
                               className="opacity-60 hover:text-[#e03e3e] hover:opacity-100"
                             >
                               <X className="h-3 w-3" />
-                            </button>
+                            </button></>}
                           </>
                         )}
                       </div>
@@ -1272,7 +1278,7 @@ export function TaskModal({
                   </div>
                 )}
 
-                <form onSubmit={handleAddCustomTag} className="flex flex-wrap items-center gap-1.5">
+                {canEditProtectedFields && <form onSubmit={handleAddCustomTag} className="flex flex-wrap items-center gap-1.5">
                   <input
                     type="text"
                     value={customTagInput}
@@ -1286,7 +1292,7 @@ export function TaskModal({
                   >
                     Thêm
                   </button>
-                </form>
+                </form>}
               </div>
             </div>
           </div>
@@ -1761,6 +1767,8 @@ export function TaskModal({
               <input
                 type="text"
                 value={task.folderName ?? ""}
+                readOnly={!canEditProtectedFields}
+                aria-label="Tên thư mục tài liệu"
                 onChange={(e) =>
                   updateField("folderName", e.target.value || undefined)
                 }

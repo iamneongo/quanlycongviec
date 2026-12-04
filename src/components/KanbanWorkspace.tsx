@@ -500,6 +500,7 @@ export function KanbanWorkspace() {
 
   const handleDeleteTask = async (taskId: string) => {
     const target = activeBoard.tasks.find((t) => t.id === taskId);
+    if (!target || !isTaskCreator(target, currentUser)) return;
     const ok = await confirm({
       title: "Xóa công việc?",
       description: `Công việc "${target?.title ?? ""}" và toàn bộ lịch sử chuyển tiếp bên trong sẽ bị xóa vĩnh viễn.`,
@@ -577,6 +578,10 @@ export function KanbanWorkspace() {
   };
 
   const handleDeleteColumn = async (columnId: string) => {
+    if (activeBoard.tasks.some(task => task.columnId === columnId && !isTaskCreator(task, currentUser))) {
+      await confirm({ title: "Không thể xóa cột", description: "Cột chứa công việc do người khác tạo. Chỉ người tạo được xóa công việc của họ.", confirmText: "Đã hiểu" });
+      return;
+    }
     const col = activeBoard.columns.find((c) => c.id === columnId);
     const taskCount = activeBoard.tasks.filter(
       (t) => t.columnId === columnId
