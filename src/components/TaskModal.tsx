@@ -48,6 +48,7 @@ import CustomSelect from "@/components/CustomSelect";
 import FilePreviewModal from "@/components/FilePreviewModal";
 import TaskDescriptionEditor from "@/components/TaskDescriptionEditor";
 import { isTaskCreator } from "@/lib/taskPermissions";
+import { getInheritedDocuments, mergeHandoffDocuments } from "@/lib/handoffDocuments";
 import {
   formatDuration,
   getStepDurations,
@@ -405,6 +406,7 @@ export function TaskModal({
   if (!task) return null;
 
   const handoffs = task.handoffs ?? [];
+  const inheritedDocuments = getInheritedDocuments(task);
   const activeHandoff =
     handoffs.find((h) => !h.completedAt) ?? handoffs[handoffs.length - 1];
   const currentStepCode =
@@ -711,13 +713,14 @@ export function TaskModal({
 
   const handleHandoffSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canPerformHandoffOrComplete) return;
+    if (!canPerformHandoffOrComplete || uploadingFile) return;
     const targetName = handoffAssignee.trim();
     if (!targetName || !activeUsers.some((u) => u.name === targetName)) return;
 
     const now = new Date().toISOString();
     const prevHolder = activeHandoff?.assignee || task.assignee || task.sponsor || "Quản lý";
-    const docs: DocumentItem[] = [...handoffUploadedDocs];
+    const docs = mergeHandoffDocuments(inheritedDocuments, handoffUploadedDocs);
+    const newDocs = docs.filter(doc => !inheritedDocuments.some(existing => existing.id === doc.id || (existing.url && existing.url === doc.url)));
 
     const updatedHistory: HandoffEntry[] = handoffs.map((h) =>
       !h.completedAt
@@ -747,14 +750,14 @@ export function TaskModal({
       ...task,
       assignee: targetName,
       handoffs: [...updatedHistory, nextEntry],
-      documents: docs.length > 0 ? [...(task.documents ?? []), ...docs] : task.documents,
+      documents: docs,
       history: [
         ...(task.history ?? []),
         makeHistory(
           "handoff",
           `${handoffKind === "revision" ? "Yêu cầu chỉnh sửa" : "Chuyển tiếp"} ${nextCode} cho ${targetName}${
             nextDept ? ` (${nextDept.name})` : ""
-          }${docs.length > 0 ? ` kèm ${docs.length} tài liệu` : ""}`,
+          }${inheritedDocuments.length > 0 ? `, kế thừa ${inheritedDocuments.length} tài liệu` : ""}${newDocs.length > 0 ? `, bổ sung ${newDocs.length} tài liệu mới` : ""}`,
           actorName,
           nextCode
         ),
@@ -1563,7 +1566,21 @@ export function TaskModal({
                   placeholder="Nhắn nhủ / yêu cầu cho bước tiếp theo..."
                   className="w-full resize-none rounded-md border border-[var(--notion-border)] bg-transparent px-2.5 py-1.5 text-[12.5px] outline-none focus:border-[#2383e2]"
                 />
-                {/* Drag-drop or pick files for handoff */}
+                {inheritedDocuments.length > 0 && (
+                  <div className="rounded-md border border-[var(--notion-border)] p-2.5">
+                    <p className="text-[12px] font-medium">Tài liệu người nhận sẽ kế thừa ({inheritedDocuments.length})</p>
+                    <p className="mt-1 text-[11px] text-[var(--notion-muted)]">Tự động bàn giao cùng công việc. Người nhận dùng tiếp các file này, không cần tải lên lại.</p>
+                    <ul className="mt-2 max-h-36 space-y-1 overflow-y-auto">
+                      {inheritedDocuments.map(doc => <li key={doc.id} className="flex items-start gap-2 text-[12px]">
+                        <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2383e2]" />
+                        <div className="min-w-0"><button type="button" onClick={() => setPreviewDoc(doc)} className="break-words text-left text-[#2383e2] hover:underline">{doc.name}</button>
+                          {(doc.uploadedBy || doc.stepCode) && <p className="text-[10.5px] text-[var(--notion-muted)]">{doc.uploadedBy}{doc.stepCode ? ` · ${doc.stepCode}` : ""}</p>}
+                        </div>
+                      </li>)}
+                    </ul>
+                  </div>
+                )}
+                {/* Additional files are optional; existing files are inherited automatically. */}
                 <div
                   onDragOver={(e) => {
                     e.preventDefault();
@@ -1581,7 +1598,7 @@ export function TaskModal({
                   <label className="flex cursor-pointer items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 text-[var(--notion-muted)]">
                       <UploadCloud className="h-3.5 w-3.5 text-[#2383e2]" />
-                      <span>Kéo thả file bàn giao hoặc bấm chọn file</span>
+                      <span>Bổ sung file mới (tùy chọn) — kéo thả hoặc bấm chọn</span>
                     </span>
                     <input
                       type="file"
@@ -1638,7 +1655,7 @@ export function TaskModal({
                   <button
                     type="submit"
                     disabled={
-                      !handoffAssignee ||
+                      uploadingFile || !handoffAssignee ||
                       !activeUsers.some((u) => u.name === handoffAssignee)
                     }
                     className="rounded-md bg-[#2383e2] px-3 py-1 text-[12px] font-medium text-white hover:bg-[#1b6ec2] disabled:cursor-not-allowed disabled:opacity-50"
