@@ -3,17 +3,13 @@
 import React, { useEffect, useState } from "react";
 import { Download, ExternalLink, FileText, X } from "lucide-react";
 import { DocumentItem } from "@/types/board";
+import OfficeFilePreview from "@/components/OfficeFilePreview";
+import { fileExtension, officeExtensions } from "@/lib/filePreview";
 
 interface FilePreviewModalProps {
   doc: DocumentItem | null;
   onClose: () => void;
   zIndex?: number;
-}
-
-function getFileExtension(name: string, url: string): string {
-  const clean = (name || url).split("?")[0].split("#")[0];
-  const parts = clean.split(".");
-  return parts.length > 1 ? parts.pop()!.toLowerCase() : "";
 }
 
 export default function FilePreviewModal({
@@ -24,7 +20,7 @@ export default function FilePreviewModal({
   const [textContent, setTextContent] = useState<string | null>(null);
   const [textError, setTextError] = useState(false);
 
-  const ext = doc ? getFileExtension(doc.name, doc.url) : "";
+  const ext = doc ? fileExtension(doc.name, doc.url) : "";
   const isImage = ["png", "jpg", "jpeg", "webp", "gif", "svg"].includes(ext);
   const isPdf = doc?.type === "pdf" || ext === "pdf";
   const isText = ["txt", "csv", "json", "md", "log"].includes(ext);
@@ -133,6 +129,8 @@ export default function FilePreviewModal({
                 className="max-h-[72vh] max-w-full rounded-lg border border-[var(--notion-border)] object-contain shadow-xs"
               />
             </div>
+          ) : officeExtensions.has(ext) ? (
+            <OfficeFilePreview key={doc.url} url={doc.url} name={doc.name} />
           ) : isPdf ? (
             <iframe
               src={doc.url}
