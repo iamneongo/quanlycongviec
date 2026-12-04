@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Download, ExternalLink, FileText, X } from "lucide-react";
 import { DocumentItem } from "@/types/board";
 import OfficeFilePreview from "@/components/OfficeFilePreview";
+import PdfFilePreview from "@/components/PdfFilePreview";
 import { fileExtension, officeExtensions } from "@/lib/filePreview";
 
 interface FilePreviewModalProps {
@@ -132,11 +133,7 @@ export default function FilePreviewModal({
           ) : officeExtensions.has(ext) ? (
             <OfficeFilePreview key={doc.url} url={doc.url} name={doc.name} />
           ) : isPdf ? (
-            <iframe
-              src={doc.url}
-              title={doc.name}
-              className="h-[72vh] w-full rounded-lg border border-[var(--notion-border)] bg-white"
-            />
+            <PdfFilePreview key={doc.url} url={doc.url} name={doc.name} />
           ) : isText ? (
             textError ? (
               <div className="rounded-lg border border-[var(--notion-border)] bg-[var(--background)] p-6 text-center text-[13px] text-[var(--notion-muted)]">

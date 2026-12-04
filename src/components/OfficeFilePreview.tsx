@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { officePreviewUrl } from "@/lib/filePreview";
+import PdfFilePreview from "@/components/PdfFilePreview";
 
 export default function OfficeFilePreview({
   url,
@@ -57,11 +58,7 @@ export default function OfficeFilePreview({
 
   if (result?.attempt === attempt && result.pdf)
     return (
-      <iframe
-        src={result.pdf}
-        title={name}
-        className="h-[72vh] w-full rounded-lg border border-[var(--notion-border)] bg-white"
-      />
+      <PdfFilePreview key={result.pdf} url={result.pdf} name={name} />
     );
   if (result?.attempt === attempt && result.error)
     return (
