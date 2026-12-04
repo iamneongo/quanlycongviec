@@ -841,6 +841,7 @@ export async function saveWorkspaceToDb(
       }
       return {
         ...task,
+        sponsor: previous ? task.sponsor : task.sponsor ?? options.actor?.name,
         createdBy: previous ? previous.createdBy : options.actor?.name ?? task.createdBy,
         createdById: previous ? previous.createdById : options.actor?.id ?? task.createdById,
       };
