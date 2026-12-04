@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, FileText, Loader2, Paperclip, Send, X } from "lucide-react";
+import { Check, FileText, Loader2, Paperclip, Send, X, Trash2 } from "lucide-react";
 import { QuickAttachment, QuickConversation, QuickMessage, QuickTask } from "@/types/quickTask";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import FilePreviewModal from "@/components/FilePreviewModal";
@@ -25,9 +25,10 @@ function uploadAttachment(file:File,taskId:string,onProgress:(percent:number,pro
   });
 }
 
-export default function QuickTaskConversation({taskId,onClose,onRead,onToggle}:{
+export default function QuickTaskConversation({taskId,onClose,onRead,onToggle,onDelete}:{
   taskId:string;onClose:()=>void;onRead:()=>void;
   onToggle:(task:QuickTask)=>Promise<QuickTask|undefined>;
+  onDelete?:(task:QuickTask)=>Promise<void>;
 }){
   const {currentUser,confirm}=useWorkspace();
   const [conversation,setConversation]=useState<QuickConversation|null>(null);
@@ -132,6 +133,7 @@ export default function QuickTaskConversation({taskId,onClose,onRead,onToggle}:{
         <div className="min-w-0"><h2 id="quick-conversation-title" className="break-words text-[17px] font-semibold">{task?.title??"Trao đổi việc nhanh"}</h2>{task&&<><p className="mt-1 text-[12px] text-[var(--notion-muted)]">{task.creatorName} → {(task.assignees??[{name:task.assigneeName}]).map(user=>user.name).join(", ")}</p><p className="mt-1 text-[11px] text-[var(--notion-muted)]">{task.completedAt?"Đã xong":"Cần xử lý"}{task.dueDate?` · Hạn ${task.dueDate.split("-").reverse().join("/")}`:""}</p></>}</div>
         <button type="button" aria-label="Đóng trao đổi" disabled={sending||Boolean(uploading)} onClick={()=>void requestClose()} className="rounded p-1 hover:bg-[var(--notion-hover)] disabled:opacity-40"><X className="h-4 w-4" /></button>
       </div>
+      {task&&task.creatorId===currentUser?.id&&onDelete&&<button type="button" disabled={sending||Boolean(uploading)} onClick={()=>void onDelete(task)} className="mx-5 my-2 inline-flex items-center gap-1 self-start rounded px-2 py-1 text-[12px] text-[var(--notion-muted)] hover:bg-[var(--notion-hover)]"><Trash2 size={13}/>Chuyển vào thùng rác</button>}
       {task&&!task.convertedTaskId&&<div className="flex items-center justify-between border-b border-[var(--notion-border)] px-5 py-2 text-[12px]"><span className="text-[var(--notion-muted)]">Trao đổi cùng người giao / nhận</span><button type="button" disabled={toggling} onClick={async()=>{setToggling(true);try{const updated=await onToggle(task);if(updated)setConversation(previous=>previous?{...previous,task:updated}:previous);}finally{setToggling(false);}}} className="inline-flex items-center gap-1 rounded px-2 py-1 text-[#2383e2] hover:bg-[var(--notion-hover)]">{toggling?<Loader2 className="h-3.5 w-3.5 animate-spin" />:<Check className="h-3.5 w-3.5" />}{task.completedAt?"Mở lại":"Xong"}</button></div>}
       {task?.convertedTaskId&&<Link href={`/?board=${encodeURIComponent(task.convertedBoardId!)}&task=${encodeURIComponent(task.convertedTaskId)}`} className="px-5 py-2 text-[12px] text-[#2383e2]">Việc đã chuyển vào bảng · Mở task</Link>}
       {error&&<div role="alert" className="px-5 py-2 text-[12px] text-red-600">{error} <button type="button" onClick={()=>{setError("");setRetry(n=>n+1);}} className="underline">Thử lại</button></div>}

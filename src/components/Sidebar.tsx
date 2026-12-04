@@ -10,6 +10,7 @@ import {
   LogOut,
   Users,
   Zap,
+  Trash2,
 } from "lucide-react";
 import { AppNotification, Board, CreateBoardInput, Department, StaffUser } from "@/types/board";
 import { ROLE_META } from "@/data/initialData";
@@ -21,7 +22,7 @@ interface SidebarProps {
   boards: Board[];
   departments: Department[];
   activeBoardId: string;
-  activeRoute?: "board" | "staff" | "departments" | "reports" | "notifications" | "quick-tasks";
+  activeRoute?: "board" | "staff" | "departments" | "reports" | "notifications" | "quick-tasks" | "trash";
   collapsed: boolean;
   currentUser: StaffUser | null;
   staffCount: number;
@@ -149,6 +150,8 @@ export function Sidebar({
             {staffCount}
           </span>
         </Link>
+
+        <Link href="/trash" className={`flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] ${activeRoute === "trash" ? "bg-[var(--notion-hover)] font-semibold" : "hover:bg-[var(--notion-hover)]"}`}><Trash2 className="h-4 w-4 text-[var(--notion-muted)]" />Thùng rác</Link>
 
         {currentUser ? (
           <div className="flex items-center justify-between gap-2 rounded-md bg-[var(--notion-hover)] px-2.5 py-1.5 text-[12px]">

@@ -277,7 +277,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         title: "Xóa công trình?",
         description: `Công trình "${target?.title ?? ""}" và toàn bộ ${
           target?.tasks.length ?? 0
-        } công việc bên trong sẽ bị xóa vĩnh viễn.`,
+        } công việc bên trong sẽ chuyển vào Thùng rác và có thể khôi phục trong 30 ngày.`,
         confirmText: "Xóa công trình",
         variant: "danger",
       });
@@ -408,8 +408,8 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const activeRoute: "board" | "staff" | "departments" | "reports" | "notifications" | "quick-tasks" =
-    pathname.startsWith("/quick-tasks")
+  const activeRoute: "board" | "staff" | "departments" | "reports" | "notifications" | "quick-tasks" | "trash" =
+    pathname.startsWith("/trash") ? "trash" : pathname.startsWith("/quick-tasks")
       ? "quick-tasks"
       : pathname.startsWith("/notifications")
       ? "notifications"

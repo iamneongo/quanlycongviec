@@ -13,6 +13,7 @@ import {
 import { hashPassword, verifyPassword } from "@/lib/auth";
 import { getTaskCompletedAt, isTaskVisibleToUser } from "@/lib/taskMetrics";
 import { forbiddenProtectedTaskField, isTaskCreator } from "@/lib/taskPermissions";
+import { archiveItem, ensureTrash } from "@/lib/trashStore";
 
 declare global {
   var __pgPool: Pool | undefined;
@@ -34,6 +35,7 @@ export function getPool(): Pool {
 }
 
 export async function createTables(client: PoolClient) {
+  await ensureTrash(client);
   await client.query(`
     CREATE TABLE IF NOT EXISTS departments (
       id TEXT PRIMARY KEY,
@@ -801,7 +803,7 @@ function boardMetadata(board: Board): unknown {
 export async function saveWorkspaceToDb(
   departments: Department[],
   boards: Board[],
-  options: { expectedRevision?: number; actor?: StaffUser; resetDepartments?: boolean } = {}
+  options: { expectedRevision?: number; actor?: StaffUser; resetDepartments?: boolean; restoreTrashId?: string } = {}
 ): Promise<number> {
   const current = await loadWorkspaceFromDb();
   if (options.actor) {
@@ -880,6 +882,25 @@ export async function saveWorkspaceToDb(
     if (options.expectedRevision !== undefined &&
         Number(version.rows[0]?.revision ?? 0) !== options.expectedRevision) {
       throw new WorkspaceConflictError("Workspace đã thay đổi ở phiên khác.");
+    }
+
+    if (options.restoreTrashId) {
+      const restored = await client.query(`DELETE FROM trash_items WHERE id=$1 AND expires_at>NOW() RETURNING id`, [options.restoreTrashId]);
+      if (!restored.rowCount) throw new WorkspaceConflictError("Mục đã được khôi phục hoặc hết hạn.");
+    }
+    // Snapshot only user-visible deletions, never the internal task rewrite below.
+    if (options.actor || options.resetDepartments) {
+      const actor = options.actor;
+      const nextIds = new Set(safeBoards.flatMap(board=>board.tasks.map(task=>task.id)));
+      for (const board of current.boards) {
+        if (!safeBoards.some(next=>next.id===board.id)) {
+          await archiveItem(client,{kind:"board",entityId:board.id,title:board.title,
+            actorId:actor?.id??"system",actorName:actor?.name??"Hệ thống",payload:board});
+        } else for (const task of board.tasks) if (!nextIds.has(task.id)) {
+          await archiveItem(client,{kind:"task",entityId:task.id,title:task.title,parentId:board.id,parentTitle:board.title,
+            ownerId:task.createdById,actorId:actor?.id??"system",actorName:actor?.name??"Hệ thống",payload:task});
+        }
+      }
     }
 
     // Only the administrator's reset operation writes departments here.

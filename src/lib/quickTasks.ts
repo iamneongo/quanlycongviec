@@ -1,3 +1,4 @@
+import { archiveItem } from "@/lib/trashStore";
 import { randomUUID } from "node:crypto";
 import { PoolClient } from "pg";
 import { createTables, getPool } from "@/lib/db";
@@ -6,6 +7,19 @@ import { QuickTask, QuickTaskList } from "@/types/quickTask";
 
 export class QuickTaskError extends Error {
   constructor(message: string, public status = 400) { super(message); }
+}
+
+export async function trashQuickTask(actor:StaffUser,id:string) {
+  const client=await getPool().connect();
+  try {
+    await ensureQuickTasks(client);await client.query("BEGIN");
+    await client.query("SELECT id FROM quick_tasks WHERE id=$1 FOR UPDATE",[id]);
+    const task=await readTask(client,id);
+    if(!task||task.creatorId!==actor.id)throw new QuickTaskError("Chỉ người tạo được xóa việc nhanh.",403);
+    await archiveItem(client,{kind:"quick",entityId:id,title:task.title,ownerId:actor.id,actorId:actor.id,actorName:actor.name,payload:{}});
+    await client.query("UPDATE quick_tasks SET deleted_at=NOW() WHERE id=$1",[id]);
+    await client.query("COMMIT");
+  }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
 }
 
 let quickSchemaReady: Promise<void> | undefined;
@@ -29,6 +43,7 @@ async function initializeQuickTasks(client: PoolClient) {
     history JSONB NOT NULL DEFAULT '[]'::jsonb, converted_board_id TEXT, converted_task_id TEXT
   );
   ALTER TABLE quick_tasks ADD COLUMN IF NOT EXISTS assignee_ids TEXT[];
+  ALTER TABLE quick_tasks ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
   UPDATE quick_tasks SET assignee_ids=ARRAY[assignee_id] WHERE assignee_ids IS NULL;
   CREATE INDEX IF NOT EXISTS quick_tasks_recipients_idx ON quick_tasks USING GIN(assignee_ids);
   CREATE INDEX IF NOT EXISTS quick_tasks_assignee_idx ON quick_tasks(assignee_id, created_at DESC);
@@ -55,7 +70,7 @@ export const selectQuickTask = `SELECT q.id, q.title, q.creator_id AS "creatorId
   FROM quick_tasks q JOIN users c ON c.id=q.creator_id JOIN users a ON a.id=q.assignee_id`;
 
 async function readTask(client: PoolClient, id: string): Promise<QuickTask> {
-  return (await client.query<QuickTask>(`${selectQuickTask} WHERE q.id=$1`, [id])).rows[0];
+  return (await client.query<QuickTask>(`${selectQuickTask} WHERE q.deleted_at IS NULL AND q.id=$1`, [id])).rows[0];
 }
 
 async function withMessageCounts(client: PoolClient, tasks: QuickTask[], actorId: string) {
@@ -84,7 +99,7 @@ export async function reportQuickTasks(actor: StaffUser, start: string, end: str
   try {
     await ensureQuickTasks(client);
     const result = await client.query<QuickTask>(`${selectQuickTask}
-      WHERE q.converted_task_id IS NULL AND ($1::boolean OR $2=ANY(q.assignee_ids))
+      WHERE q.deleted_at IS NULL AND q.converted_task_id IS NULL AND ($1::boolean OR $2=ANY(q.assignee_ids))
       AND (q.completed_at IS NULL OR (q.completed_at >= $3::timestamptz AND q.completed_at < $4::timestamptz)
         OR (q.created_at >= $3::timestamptz AND q.created_at < $4::timestamptz)
         OR (q.due_date >= ($3::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::text
@@ -102,10 +117,10 @@ export async function listQuickTasks(actor: StaffUser, params: URLSearchParams):
     const done = params.get("status") === "done";
     const search = (params.get("q") ?? "").trim().slice(0, 200);
     const page = Math.max(0, Math.min(100000, Number(params.get("page")) || 0));
-    const base = `${sent ? "q.creator_id=$1" : "$1=ANY(q.assignee_ids)"} AND q.converted_task_id IS NULL`;
+    const base = `${sent ? "q.creator_id=$1" : "$1=ANY(q.assignee_ids)"} AND q.converted_task_id IS NULL AND q.deleted_at IS NULL`;
     const focusedId = params.get("id");
     if (focusedId) {
-      const tasks = await client.query<QuickTask>(`${selectQuickTask} WHERE q.id=$1 AND (q.creator_id=$2 OR $2=ANY(q.assignee_ids))`, [focusedId,actor.id]);
+      const tasks = await client.query<QuickTask>(`${selectQuickTask} WHERE q.deleted_at IS NULL AND q.id=$1 AND (q.creator_id=$2 OR $2=ANY(q.assignee_ids))`, [focusedId,actor.id]);
       return { tasks:await withMessageCounts(client,tasks.rows,actor.id),total:tasks.rows.length,openCount:0 };
     }
     const where = `${base} AND q.completed_at IS ${done ? "NOT " : ""}NULL AND ( $2='' OR q.title ILIKE '%' || $2 || '%')`;

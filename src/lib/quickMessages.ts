@@ -6,7 +6,7 @@ import { StaffUser } from "@/types/board";
 import { QuickAttachment, QuickConversation, QuickMessage, QuickTask } from "@/types/quickTask";
 
 export async function requireQuickParticipant(client: PoolClient, actorId: string, taskId: string): Promise<QuickTask> {
-  const result=await client.query<QuickTask>(`${selectQuickTask} WHERE q.id=$1 AND (q.creator_id=$2 OR $2=ANY(q.assignee_ids))`,[taskId,actorId]);
+  const result=await client.query<QuickTask>(`${selectQuickTask} WHERE q.deleted_at IS NULL AND q.id=$1 AND (q.creator_id=$2 OR $2=ANY(q.assignee_ids))`,[taskId,actorId]);
   if(!result.rows[0])throw new QuickTaskError("Không tìm thấy việc hoặc bạn không có quyền xem trao đổi.",404);
   return result.rows[0];
 }

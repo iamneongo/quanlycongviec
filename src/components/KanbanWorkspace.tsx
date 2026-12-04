@@ -503,7 +503,7 @@ export function KanbanWorkspace() {
     if (!target || !isTaskCreator(target, currentUser)) return;
     const ok = await confirm({
       title: "Xóa công việc?",
-      description: `Công việc "${target?.title ?? ""}" và toàn bộ lịch sử chuyển tiếp bên trong sẽ bị xóa vĩnh viễn.`,
+      description: `Công việc "${target?.title ?? ""}" cùng tài liệu và lịch sử sẽ chuyển vào Thùng rác, có thể khôi phục trong 30 ngày.`,
       confirmText: "Xóa công việc",
       variant: "danger",
     });

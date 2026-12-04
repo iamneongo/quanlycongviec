@@ -87,6 +87,12 @@ function QuickTasksContent() {
     }catch(e){setError(e instanceof Error?e.message:"Không cập nhật được việc.");}finally{inFlight.current.delete(task.id);setPending(new Set(inFlight.current));}
   };
   const changeView=(next:"mine"|"sent")=>{setView(next);setPage(0);setFocusId(null);};
+  const remove=async(task:QuickTask)=>{
+    if(task.creatorId!==currentUser?.id||inFlight.current.has(task.id))return;
+    if(!await confirm({title:"Chuyển việc vào thùng rác?",description:`“${task.title}” cùng trao đổi và tài liệu sẽ được giữ trong 30 ngày để khôi phục.`,confirmText:"Chuyển vào thùng rác",cancelText:"Hủy",variant:"danger"}))return;
+    inFlight.current.add(task.id);
+    try{const response=await fetch("/api/quick-tasks",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:task.id})});const data=await response.json();if(!response.ok)throw new Error(data.error);setConversationId(null);setFocusId(null);setUndo(null);setMessage("Đã chuyển việc vào Thùng rác. Có thể khôi phục trong 30 ngày.");reload();}catch(error){setError(error instanceof Error?error.message:"Không thể xóa việc.");}finally{inFlight.current.delete(task.id);}
+  };
   const changeStatus=(next:"open"|"done")=>{setStatus(next);setPage(0);setFocusId(null);};
   return <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
     <header className="flex items-center gap-3 border-b border-[var(--notion-border)] px-6 py-3">
@@ -128,6 +134,6 @@ function QuickTasksContent() {
       </li>)}</ul>}
       {data.total>30&&<div className="mt-3 flex items-center justify-between text-[12px]"><button type="button" disabled={page===0||loading} onClick={()=>setPage(p=>p-1)} className="disabled:opacity-40">Trang trước</button><span>{page+1} / {Math.ceil(data.total/30)}</span><button type="button" disabled={(page+1)*30>=data.total||loading} onClick={()=>setPage(p=>p+1)} className="disabled:opacity-40">Trang sau</button></div>}
     </div>
-    {conversationId&&<QuickTaskConversation key={conversationId} taskId={conversationId} onClose={()=>{setConversationId(null);reload();}} onRead={reload} onToggle={task=>act(task,task.completedAt?"reopen":"done")} />}
+    {conversationId&&<QuickTaskConversation key={conversationId} taskId={conversationId} onClose={()=>{setConversationId(null);reload();}} onRead={reload} onToggle={task=>act(task,task.completedAt?"reopen":"done")} onDelete={remove} />}
   </main>;
 }

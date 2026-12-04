@@ -1,12 +1,16 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/apiAuth";
-import { createQuickTask, listQuickTasks, QuickTaskError, updateQuickTask } from "@/lib/quickTasks";
+import { createQuickTask, listQuickTasks, QuickTaskError, updateQuickTask, trashQuickTask } from "@/lib/quickTasks";
 
 function failure(error: unknown) {
   if (error instanceof QuickTaskError) return NextResponse.json({error:error.message},{status:error.status});
   if (error instanceof SyntaxError) return NextResponse.json({error:"Dữ liệu không hợp lệ."},{status:400});
   console.error("Quick tasks error:",error);
   return NextResponse.json({error:"Không thể xử lý việc nhanh. Vui lòng thử lại."},{status:500});
+}
+
+export async function DELETE(request:Request) {
+  try{const auth=await requireUser();if(auth.error)return auth.error;const body=await request.json();if(typeof body?.id!=="string")return NextResponse.json({error:"Mã việc không hợp lệ."},{status:400});await trashQuickTask(auth.user,body.id);return NextResponse.json({ok:true});}catch(error){return failure(error);}
 }
 
 export async function GET(request: Request) {
