@@ -1304,3 +1304,16 @@ span.report-miniTitle:hover {
     gap: 18px;
   }
 }
+
+.report-weekNavigation {
+  flex-wrap: wrap;
+}
+.report-todayButton[data-current="true"] {
+  border: 0;
+  padding: 0;
+  color: var(--report-muted);
+  font-size: 11px;
+}
+.report-todayButton[data-current="true"]:hover {
+  background: transparent;
+}

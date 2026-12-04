@@ -570,16 +570,23 @@ export default function ReportsDashboard({
                 {dm(days[0])} – {fullDate(days[6])}
               </span>
             </div>
-            <button
-              type="button"
-              className={styles.todayButton}
-              onClick={() => {
-                onOffsetChange(0);
-                setSelectedDate(today);
-              }}
-            >
-              Tuần này
-            </button>
+            {offset === 0 ? (
+              <span className={styles.todayButton} data-current="true">
+                Đang xem tuần hiện tại
+              </span>
+            ) : (
+              <button
+                type="button"
+                className={styles.todayButton}
+                title="Quay về tuần có ngày hôm nay"
+                onClick={() => {
+                  onOffsetChange(0);
+                  setSelectedDate(today);
+                }}
+              >
+                Về tuần hiện tại
+              </button>
+            )}
           </div>
           {activeTab === "calendar" ? (
             <div className={styles.viewControls}>
