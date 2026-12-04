@@ -65,7 +65,7 @@ export default function HandoffHistory({
               <span className="rounded bg-[#2383e2]/10 px-1.5 py-0.5 font-semibold text-[#1d6b9c] dark:text-[#83bdfa]">
                 {current.stepCode}
               </span>
-              <strong className="break-words font-medium">
+              <strong className="min-w-0 max-w-full break-words font-medium">
                 {assigneeNames(current).join(", ")}
               </strong>
             </p>
@@ -80,6 +80,24 @@ export default function HandoffHistory({
             {current.acceptedAt ? "Đang xử lý" : "Chờ nhận việc"}
           </span>
         </div>
+      )}
+      {current && (current.note || current.result) && (
+        <details className="text-xs">
+          <summary className="cursor-pointer rounded py-1 font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#2383e2]">
+            Ghi chú &amp; kết quả bước hiện tại
+          </summary>
+          <div className="mt-2 space-y-2">
+            {current.note && (
+              <p className="whitespace-pre-wrap break-words">{current.note}</p>
+            )}
+            {current.result && (
+              <p className="whitespace-pre-wrap break-words">
+                <strong className="font-medium">Kết quả: </strong>
+                {current.result}
+              </p>
+            )}
+          </div>
+        </details>
       )}
       {previous.length > 0 && (
         <details className="group/history border-t border-[var(--notion-border)] pt-2">
@@ -104,6 +122,7 @@ export default function HandoffHistory({
           </p>
           <div className="divide-y divide-[var(--notion-border)]">
             {visible.map((step) => {
+              const documents = step.documents ?? [];
               const department = departments.find(
                 (item) => item.id === step.departmentId,
               );
@@ -150,19 +169,25 @@ export default function HandoffHistory({
                             {done}/{step.subtasks.length}
                           </span>
                         )}
-                        {step.documents.length > 0 && (
+                        {documents.length > 0 && (
                           <span
                             className="inline-flex items-center gap-0.5"
                             title="Tài liệu kế thừa"
                           >
                             <Paperclip size={11} />
-                            {step.documents.length}
+                            {documents.length}
                           </span>
                         )}
                       </span>
                     </span>
                   </summary>
                   <div className="space-y-3 pb-4 pl-6 text-xs">
+                    <p className="break-words">
+                      <span className="text-[var(--notion-muted)]">
+                        Người nhận:{" "}
+                      </span>
+                      {assigneeNames(step).join(", ") || "Chưa phân công"}
+                    </p>
                     {step.handedOffBy && (
                       <p className="text-[var(--notion-muted)]">
                         Người chuyển: {step.handedOffBy}
@@ -190,8 +215,8 @@ export default function HandoffHistory({
                               <span
                                 className={
                                   item.completed
-                                    ? "break-words text-[var(--notion-muted)] line-through"
-                                    : "break-words"
+                                    ? "min-w-0 flex-1 break-words text-[var(--notion-muted)] line-through"
+                                    : "min-w-0 flex-1 break-words"
                                 }
                               >
                                 {item.title}
@@ -220,13 +245,13 @@ export default function HandoffHistory({
                           : ""}
                       </p>
                     )}
-                    {step.documents.length > 0 && (
+                    {documents.length > 0 && (
                       <div>
                         <h4 className="mb-1.5 font-medium">
-                          Tài liệu kế thừa ({step.documents.length})
+                          Tài liệu kế thừa ({documents.length})
                         </h4>
                         <ul className="space-y-2">
-                          {step.documents.map((document) => (
+                          {documents.map((document) => (
                             <li key={document.id}>
                               <button
                                 type="button"
