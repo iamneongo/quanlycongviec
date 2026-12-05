@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getPool } from "@/lib/db";
 import { AssistantError } from "@/lib/workAssistant";
-import type { AssistantMessage } from "@/types/assistant";
+import type { AssistantMessage, AssistantReference } from "@/types/assistant";
 
 export function aiEnabled(){return process.env.AI_ENABLED==="true";}
 export function aiLimit(name:string,fallback:number){const value=Number(process.env[name]);return Number.isSafeInteger(value)&&value>0?value:fallback;}
@@ -9,27 +9,38 @@ export async function ensureAssistantTables(){
   const client=await getPool().connect();
   try{await client.query(`CREATE TABLE IF NOT EXISTS ai_messages(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,scope TEXT NOT NULL,
     role TEXT NOT NULL,content TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+    ALTER TABLE ai_messages ADD COLUMN IF NOT EXISTS task_references JSONB NOT NULL DEFAULT '[]'::jsonb;
+    ALTER TABLE ai_messages ADD COLUMN IF NOT EXISTS reply_source TEXT NOT NULL DEFAULT 'ai';
     CREATE INDEX IF NOT EXISTS ai_messages_user_idx ON ai_messages(user_id,created_at);
     CREATE TABLE IF NOT EXISTS ai_usage(day TEXT NOT NULL,subject TEXT NOT NULL,calls INT NOT NULL DEFAULT 0,PRIMARY KEY(day,subject));
     CREATE TABLE IF NOT EXISTS ai_jobs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,state TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),expires_at TIMESTAMPTZ NOT NULL);
     CREATE TABLE IF NOT EXISTS ai_audit(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,model TEXT NOT NULL,outcome TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+    CREATE TABLE IF NOT EXISTS ai_provider_state(id BOOLEAN PRIMARY KEY DEFAULT TRUE, retry_at TIMESTAMPTZ NOT NULL);
     DELETE FROM ai_messages WHERE created_at<NOW()-INTERVAL '30 days';
     DELETE FROM ai_audit WHERE created_at<NOW()-INTERVAL '30 days';
     DELETE FROM ai_usage WHERE day<to_char(NOW()-INTERVAL '30 days','YYYY-MM-DD');`);}finally{client.release();}
 }
 export async function chatHistory(userId:string,scope:string):Promise<AssistantMessage[]> {
   await ensureAssistantTables();
-  const result=await getPool().query<AssistantMessage>(`SELECT id,role,content,created_at AS "createdAt" FROM
+  const result=await getPool().query<AssistantMessage>(`SELECT id,role,content,created_at AS "createdAt",task_references AS "references",reply_source AS source FROM
     (SELECT * FROM ai_messages WHERE user_id=$1 AND scope=$2 ORDER BY created_at DESC,id DESC LIMIT 40) m ORDER BY created_at,id`,[userId,scope]);
   return result.rows;
 }
-export async function saveChat(userId:string,scope:string,question:string,answer:string,model:string,outcome:string){
+export async function saveChat(userId:string,scope:string,question:string,answer:string,model:string,outcome:string,references:AssistantReference[]=[],source:"ai"|"workspace"="ai"){
   const client=await getPool().connect();
   try{await client.query("BEGIN");
-    await client.query(`INSERT INTO ai_messages(id,user_id,scope,role,content,created_at) VALUES($1,$2,$3,'user',$4,NOW()),($5,$2,$3,'assistant',$6,NOW()+INTERVAL '1 millisecond')`,[randomUUID(),userId,scope,question,randomUUID(),answer]);
+    const assistantId=randomUUID();
+    await client.query(`INSERT INTO ai_messages(id,user_id,scope,role,content,created_at) VALUES($1,$2,$3,'user',$4,NOW()),($5,$2,$3,'assistant',$6,NOW()+INTERVAL '1 millisecond')`,[randomUUID(),userId,scope,question,assistantId,answer]);
+    await client.query("UPDATE ai_messages SET task_references=$2::jsonb,reply_source=$3 WHERE id=$1",[assistantId,JSON.stringify(references),source]);
     await client.query("INSERT INTO ai_audit(id,user_id,model,outcome) VALUES($1,$2,$3,$4)",[randomUUID(),userId,model,outcome]);
     await client.query("COMMIT");
   }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
+}
+
+export async function providerCoolingDown(){return Boolean((await getPool().query("SELECT id FROM ai_provider_state WHERE id=TRUE AND retry_at>NOW()")).rows.length);}
+export async function coolDownProvider(seconds=90){
+  await getPool().query(`INSERT INTO ai_provider_state(id,retry_at) VALUES(TRUE,NOW()+($1::int*INTERVAL '1 second'))
+    ON CONFLICT(id) DO UPDATE SET retry_at=GREATEST(ai_provider_state.retry_at,EXCLUDED.retry_at)`,[Math.min(3600,Math.max(30,seconds))]);
 }
 
 // Limits are shared across processes/redeploys. Failed provider calls consume a reservation too.

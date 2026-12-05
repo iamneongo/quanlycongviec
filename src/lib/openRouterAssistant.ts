@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import type { StaffUser } from "@/types/board";
 import type { AssistantSnapshot, WorkItem } from "@/types/assistant";
 import { AssistantError, workStats } from "@/lib/workAssistant";
-import { acquireAiJob, aiEnabled, ensureAssistantTables, releaseAiJob, reserveUsage, saveChat } from "@/lib/assistantStore";
+import { acquireAiJob, aiEnabled, coolDownProvider, ensureAssistantTables, providerCoolingDown, releaseAiJob, reserveUsage, saveChat } from "@/lib/assistantStore";
+import { replyReferences } from "@/lib/assistantReferences";
+import { directWorkAnswer } from "@/lib/directWorkAnswer";
 
 export const OFF_TOPIC="Mình chỉ hỗ trợ công việc hiện tại trong hệ thống. Bạn muốn xem việc được giao, việc chưa nhận, hạn chót hay cần gợi ý xử lý công việc nào?";
 export function snapshotScope(actor:StaffUser,snapshot:AssistantSnapshot){
@@ -56,7 +58,8 @@ export function executeWorkTool(name:string,args:Record<string,unknown>,actor:St
 }
 
 const system=`Bạn là trợ lý công việc tiếng Việt, chỉ hỗ trợ công việc hiện tại trong ứng dụng này.
-Trả lời dưới 150 từ trừ khi người dùng yêu cầu chi tiết hoặc danh sách đầy đủ. Ưu tiên 3-5 ý chính; danh sách task đã có trên giao diện nên không liệt kê hết nếu không được hỏi.
+Trả lời dưới 120 từ trừ khi người dùng yêu cầu chi tiết hoặc danh sách đầy đủ. Mở đầu bằng một câu kết luận trực tiếp. Sau đó tối đa 3-5 gạch đầu dòng dễ quét, chỉ nêu số liệu liên quan câu hỏi. Dùng **in đậm** cho số liệu/cảnh báo chính, tiêu đề ### khi có nhiều nhóm. Không lặp lại cả bảng thống kê.
+Nếu có việc cần chú ý, nêu đúng tên tối đa 3 việc, lý do và bước tiếp theo. Giao diện sẽ đính kèm nút mở những task bạn nhắc tên. Chỉ liệt kê đầy đủ khi được yêu cầu. Nếu chưa có bằng chứng đã nhận, nói "Chưa có xác nhận nhận việc"; dữ liệu cũ cần ghi rõ chưa đủ thông tin, không kết luận người đó bỏ sót việc.
 Không dùng tên trường kỹ thuật (acceptedAt, unknown, pending, JSON), ID tài khoản hoặc giải thích cấu trúc API trong câu trả lời. Dùng từ tiếng Việt quen thuộc.
 Thời gian hiển thị theo giờ Việt Nam (UTC+7). Dùng atLocal/acceptedAtLocal khi có. Số việc đang mở và số việc đã hoàn tất là hai nhóm riêng, không gọi đó là mâu thuẫn với danh sách việc đang mở.
 Chỉ dùng các công cụ được cung cấp để đọc dữ liệu. Không thực hiện thay đổi, nhận việc, giao việc, xóa hay gửi tin nhắn. Hướng dẫn người dùng mở công việc để thao tác.
@@ -68,33 +71,60 @@ Mọi số liệu, người nhận, ngày, trạng thái phải lấy nguyên t�
 Phân biệt chưa nhận, đã nhận và chưa xác định của dữ liệu cũ. Đã nhận không đồng nghĩa đang làm tại thời điểm này.
 Khi thống kê, luôn nhắc số việc còn được giao nhưng chưa nhận nếu lớn hơn 0; dữ liệu cũ chưa xác định nêu riêng. Không cộng số việc của từng người thành tổng số task vì một task có nhiều người nhận.
 Nếu chưa rõ task nào, hỏi tên task. Nếu lịch sử không được cung cấp thì không tự suy đoán câu trước.
-Không có quyền đọc nội dung file hoặc tin nhắn trao đổi. Không bịa thông tin đó. Không tạo link; giao diện có danh sách mở task riêng. Trả lời ngắn gọn, dễ đọc, không HTML.`;
+Không có quyền đọc nội dung file hoặc tin nhắn trao đổi. Không bịa thông tin đó. Không tạo link, URL hoặc bảng Markdown; giao diện tự đính kèm liên kết được xác minh ngay trong tin nhắn. Không HTML.`;
+
+class ProviderUnavailable extends AssistantError {}
 
 async function provider(messages:Message[],actor:StaffUser,signal:AbortSignal){
   await reserveUsage(actor.id,false);
   const model=process.env.OPENROUTER_MODEL||"openrouter/free";
   if(model!=="openrouter/free"&&!model.endsWith(":free"))throw new AssistantError("Chỉ cho phép model miễn phí. Hãy kiểm tra cấu hình.",503);
-  const response=await fetch("https://openrouter.ai/api/v1/chat/completions",{
+  const models=[...new Set([model,"google/gemma-4-26b-a4b-it:free","nvidia/nemotron-3.5-lightning:free"])];
+  let response:Response;
+  try { response=await fetch("https://openrouter.ai/api/v1/chat/completions",{
     method:"POST",headers:{Authorization:`Bearer ${process.env.OPENROUTER_API_KEY}`,"Content-Type":"application/json","X-Title":"Quan ly cong viec"},
-    body:JSON.stringify({model,messages,tools,tool_choice:"auto",max_tokens:1200,temperature:0.2,
+    body:JSON.stringify({models,messages,tools,tool_choice:"auto",max_tokens:1200,temperature:0.2,
       provider:{data_collection:"deny",require_parameters:true},}),
     signal:AbortSignal.any([signal,AbortSignal.timeout(55000)]),
-  });
-  if(!response.ok)throw new AssistantError(response.status===429?"OpenRouter đã hết lượt miễn phí hoặc đang giới hạn tốc độ. Thống kê công việc vẫn sử dụng được.":"OpenRouter chưa sẵn sàng hoặc chưa có model miễn phí phù hợp chính sách dữ liệu. Hãy thử lại sau.",503);
+  }); } catch(error) {
+    if(signal.aborted)throw error;
+    await coolDownProvider();throw new ProviderUnavailable("Kết nối AI đang gián đoạn.",503);
+  }
+  if(!response.ok){
+    if(response.status===429||response.status>=500){
+      const retry=response.headers.get("retry-after");
+      const seconds=retry?(Number(retry)||Math.ceil((Date.parse(retry)-Date.now())/1000)):90;
+      await coolDownProvider(Number.isFinite(seconds)?seconds:90);
+    }
+    throw new ProviderUnavailable("AI tạm thời chưa sẵn sàng phân tích chi tiết.",503);
+  }
   const result=await response.json();
   const message=result.choices?.[0]?.message as Message|undefined;
-  if(!message||result.error)throw new AssistantError("AI chưa trả lời được. Hãy thử lại.",503);
+  if(!message||result.error)throw new ProviderUnavailable("AI chưa trả lời được.",503);
   return {message,model:typeof result.model==="string"?result.model:model};
 }
 
 export async function answerWorkQuestion(actor:StaffUser,snapshot:AssistantSnapshot,question:string,signal:AbortSignal){
-  if(!aiEnabled()||!process.env.OPENROUTER_API_KEY)throw new AssistantError("Trợ lý AI chưa được cấu hình. Bạn vẫn xem được thống kê và danh sách công việc.",503);
+  if(!aiEnabled())throw new AssistantError("Trợ lý đang tạm tắt. Vui lòng thử lại sau.",503);
   await ensureAssistantTables();
+  const scope=snapshotScope(actor,snapshot);
+  const direct=directWorkAnswer(actor,snapshot,question);
+  if(direct){
+    await saveChat(actor.id,scope,question,direct.answer,"workspace","direct",direct.references,"workspace");
+    return {...direct,at:snapshot.at,source:"workspace" as const};
+  }
+  const unavailable=async()=>{
+    const answer="Mình tạm chưa phân tích chi tiết được lúc này. Bạn vẫn có thể hỏi **việc chưa nhận**, **việc quá hạn** hoặc **tình hình một thành viên** để nhận kết quả ngay từ dữ liệu công việc.";
+    await saveChat(actor.id,scope,question,answer,"workspace","provider_unavailable",[],"workspace");
+    return {answer,at:snapshot.at,references:[],source:"workspace" as const};
+  };
+  if(!process.env.OPENROUTER_API_KEY||await providerCoolingDown())return unavailable();
   const job=await acquireAiJob(actor.id,signal);
   try{
     await reserveUsage(actor.id,true);
     const messages:Message[]=[{role:"system",content:system},{role:"system",content:JSON.stringify({user:{id:actor.id,name:actor.name,role:actor.role},atLocal:localTime(snapshot.at),departments:snapshot.departments,members:actor.role==="admin"?snapshot.members.map(({id,name,departmentId})=>({id,name,departmentId})):undefined})},{role:"user",content:question}];
     let usedTool=false,answer=OFF_TOPIC,model="openrouter/free";
+    const referencedIds=new Set<string>();
     for(let turn=0;turn<3;turn++){
       const result=await provider(messages,actor,signal);model=result.model;
       const calls=result.message.tool_calls;
@@ -105,13 +135,25 @@ export async function answerWorkQuestion(actor:StaffUser,snapshot:AssistantSnaps
         let args:Record<string,unknown>;
         try{args=JSON.parse(call.function.arguments);if(!args||Array.isArray(args)||typeof args!=="object")throw new Error();}catch{throw new AssistantError("AI chưa hiểu câu hỏi. Hãy hỏi lại rõ hơn.",400);}
         const data=executeWorkTool(call.function.name,args,actor,snapshot);usedTool=true;
+        const collect=(value:unknown):void=>{
+          if(!value||typeof value!=="object")return;
+          if(Array.isArray(value)){value.forEach(collect);return;}
+          const object=value as Record<string,unknown>;
+          if(typeof object.id==="string"&&(object.kind==="task"||object.kind==="quick"))referencedIds.add(object.id);
+          Object.values(object).forEach(collect);
+        };
+        collect(data);
         const content=JSON.stringify(data);
         if(content.length>65000)throw new AssistantError("Có nhiều dữ liệu phù hợp. Hãy hỏi theo một thành viên hoặc tên công việc cụ thể.",400);
         messages.push({role:"tool",tool_call_id:call.id,content});
       }
-      if(turn===2)answer="Bạn có thể xem số liệu và mở công việc ở danh sách bên dưới. Hãy hỏi cụ thể hơn để nhận gợi ý chi tiết.";
+      if(turn===2)answer="Có nhiều thông tin cần kiểm tra. Bạn hãy nêu tên công việc hoặc thành viên cụ thể để mình trả lời rõ hơn.";
     }
-    await saveChat(actor.id,snapshotScope(actor,snapshot),question,answer,model,usedTool?"answered":"off_topic");
-    return {answer,at:snapshot.at};
+    const references=replyReferences(snapshot,referencedIds,answer);
+    await saveChat(actor.id,snapshotScope(actor,snapshot),question,answer,model,usedTool?"answered":"off_topic",references);
+    return {answer,at:snapshot.at,references,source:"ai" as const};
+  }catch(error){
+    if(error instanceof ProviderUnavailable||error instanceof AssistantError&&error.status===429)return unavailable();
+    throw error;
   }finally{await releaseAiJob(job);}
 }
