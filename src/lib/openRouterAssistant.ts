@@ -5,8 +5,9 @@ import { AssistantError, workStats } from "@/lib/workAssistant";
 import { acquireAiJob, aiEnabled, coolDownProvider, ensureAssistantTables, providerCoolingDown, releaseAiJob, reserveUsage, saveChat } from "@/lib/assistantStore";
 import { replyReferences } from "@/lib/assistantReferences";
 import { directWorkAnswer } from "@/lib/directWorkAnswer";
+import { OFF_TOPIC, policyReply } from "@/lib/assistantPolicy";
 
-export const OFF_TOPIC="Mình chỉ hỗ trợ công việc hiện tại trong hệ thống. Bạn muốn xem việc được giao, việc chưa nhận, hạn chót hay cần gợi ý xử lý công việc nào?";
+export { OFF_TOPIC } from "@/lib/assistantPolicy";
 export function snapshotScope(actor:StaffUser,snapshot:AssistantSnapshot){
   return createHash("sha256").update(JSON.stringify([actor.id,actor.role,snapshot.items.map(item=>`${item.kind}:${item.id}`).sort()])).digest("hex");
 }
@@ -23,6 +24,12 @@ const compact=(item:WorkItem)=>({...item,description:undefined,checklist:undefin
   recipients:item.recipients.map(person=>({...person,acceptedAtLocal:person.acceptedAt?localTime(person.acceptedAt):null}))});
 
 export function executeWorkTool(name:string,args:Record<string,unknown>,actor:StaffUser,snapshot:AssistantSnapshot){
+  const allowed:Record<string,string[]>={workload:["userId","departmentId","allMembers"],search_tasks:["query","state","kind","userId"],task_detail:["id"]};
+  if(!Object.hasOwn(allowed,name)||Object.keys(args).some(key=>!allowed[name].includes(key))||
+    Object.entries(args).some(([key,value])=>key==="allMembers"?typeof value!=="boolean":typeof value!=="string")||
+    name==="task_detail"&&typeof args.id!=="string"||
+    args.state!==undefined&&!["all","open","completed","overdue","pending","accepted","unknown"].includes(String(args.state))||
+    args.kind!==undefined&&!["all","construction","department","outsource","quick"].includes(String(args.kind)))throw new AssistantError("Công cụ hoặc tham số không hợp lệ.",400);
   const userId=typeof args.userId==="string"?args.userId:actor.id;
   if(actor.role!=="admin"&&(userId!==actor.id||args.allMembers===true||args.departmentId))throw new AssistantError("Bạn chỉ được hỏi thống kê của chính mình.",403);
   if(name==="workload"){
@@ -108,6 +115,11 @@ export async function answerWorkQuestion(actor:StaffUser,snapshot:AssistantSnaps
   if(!aiEnabled())throw new AssistantError("Trợ lý đang tạm tắt. Vui lòng thử lại sau.",503);
   await ensureAssistantTables();
   const scope=snapshotScope(actor,snapshot);
+  const policy=policyReply(actor,question);
+  if(policy){
+    await saveChat(actor.id,scope,question,policy,"workspace","policy",[],"workspace");
+    return {answer:policy,at:snapshot.at,references:[],source:"workspace" as const};
+  }
   const direct=directWorkAnswer(actor,snapshot,question);
   if(direct){
     await saveChat(actor.id,scope,question,direct.answer,"workspace","direct",direct.references,"workspace");
