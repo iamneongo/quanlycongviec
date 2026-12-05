@@ -1,6 +1,7 @@
 "use client";
 import { useId } from "react";
 import type { Board } from "@/types/board";
+import CustomSelect from "@/components/CustomSelect";
 
 export default function PartnerFields({
   boards,
@@ -27,22 +28,20 @@ export default function PartnerFields({
   ];
   return (
     <>
-      <label className="grid gap-1 text-[12px]">
-        Loại đối tác
-        <select
-          name="partnerType"
-          aria-label="Loại đối tác"
+      <div className="grid gap-1 text-[12px]">
+        <span>Loại đối tác</span>
+        <CustomSelect
+          title="Loại đối tác"
           value={type}
-          onChange={(event) => {
-            onType(event.target.value as typeof type);
+          searchable={false}
+          onChange={(value) => {
+            onType(value as typeof type);
             onName("");
           }}
           className={className}
-        >
-          <option value="company">Công ty</option>
-          <option value="individual">Cá nhân</option>
-        </select>
-      </label>
+          options={[{value:"company",label:"Công ty"},{value:"individual",label:"Cá nhân"}]}
+        />
+      </div>
       <label className="grid min-w-0 gap-1 text-[12px]">
         Đối tác
         <input
