@@ -14,6 +14,8 @@ let html=renderToStaticMarkup(React.createElement(reply.AnswerText,{content:"###
 assert.match(html,/<h3/);assert.match(html,/<strong[^>]*>2 việc chưa nhận/);assert.match(html,/<ul/);assert.match(html,/<ol/);assert.doesNotMatch(html,/<img|href="javascript|<script/);
 const message={id:"1",role:"assistant",content:"Tóm tắt\n"+"Nội dung dài. ".repeat(200),source:"workspace",references:[{kind:"task",id:"t",title:"Việc Thanh Tân",boardTitle:"Thanh Tân",url:"/?board=b&task=t"}]};
 html=renderToStaticMarkup(React.createElement(reply.default,{message}));assert.match(html,/<details/);assert.match(html,/Xem toàn bộ câu trả lời/);assert.match(html,/task=t/);assert.match(html,/Tổng hợp trực tiếp/);
+html=renderToStaticMarkup(React.createElement(reply.default,{message:{...message,content:"Mở **[TEST] Việc A (C++)** để xử lý.",references:[{...message.references[0],title:"[TEST] Việc A (C++)"}]}}));
+assert.equal((html.match(/task=t/g)||[]).length,1);assert.match(html,/Mở công việc/);assert.doesNotMatch(html,/border-y/);
 const Page=load("app/(workspace)/assistant/page").default;
 const a=renderToStaticMarkup(React.createElement(Page));assert.match(a,/riêng của Thành viên A/);assert.doesNotMatch(a,/Theo dõi thành viên|Thống kê và công việc/);assert.match(a,/role="log"/);
 user={id:"b",name:"Thành viên B",role:"member"};

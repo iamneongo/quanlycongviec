@@ -3,12 +3,12 @@ import type { AssistantReference, AssistantSnapshot, WorkItem } from "@/types/as
 import { workStats } from "@/lib/workAssistant";
 
 const normalize=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/Đ/g,"D").toLowerCase();
-const safe=(value:string)=>value.replace(/[\r\n*`#[\]<>]/g," ").trim();
+const safe=(value:string)=>value.replace(/[\r\n*`#<>]/g," ").trim();
 export function directWorkAnswer(actor:StaffUser,snapshot:AssistantSnapshot,question:string):{answer:string;references:AssistantReference[]}|null {
   const q=normalize(question);
   // Deliberately limited to factual current-work queries. Advice stays with the model.
   if(/huong dan|cach lam|giai thich|soan |phan tich|checklist|mo ta|lich su|tai lieu|noi dung file|du an|cong trinh|\bgroup\b|tuan truoc|thang truoc|tuan nay|thang nay|hom qua|\d{2}\/\d{2}/.test(q))return null;
-  if(!/chua nhan|qua han|tre han|duoc giao|dang (lam|giu)|thong ke|tong hop|tinh hinh|bao nhieu (viec|task)|con.*(viec|task)|uu tien|sap.*han/.test(q))return null;
+  if(!/chua nhan|qua han|tre han|duoc giao|dang (lam|giu)|dang co.*(viec|task)|(?:toi|minh).*(?:viec|task).*(?:can|hoan thanh|xu ly)|thong ke|tong hop|tinh hinh|bao nhieu (viec|task)|con.*(viec|task)|uu tien|sap.*han/.test(q))return null;
   const member=actor.role==="admin"?snapshot.members.filter(member=>q.includes(normalize(member.name))).sort((a,b)=>b.name.length-a.name.length)[0]:undefined;
   const department=actor.role==="admin"?snapshot.departments?.find(dept=>q.includes(normalize(dept.name))):undefined;
   if(actor.role==="admin"&&!member&&(/\bai\b|cac thanh vien|moi nguoi|nhan su|phong ban/.test(q)||department)){

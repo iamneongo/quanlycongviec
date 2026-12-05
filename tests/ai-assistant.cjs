@@ -122,6 +122,7 @@ function load(name) {
   const {directWorkAnswer}=load("lib/directWorkAnswer");
   assert.equal(directWorkAnswer(users[0],snapshot,"Hướng dẫn cách làm công việc này"),null);
   assert.equal(directWorkAnswer(users[0],snapshot,"Kể chuyện giải trí"),null);
+  assert.match(directWorkAnswer(users[0],snapshot,"hi, hiện tại tôi đang có công việc nào cần hoàn thành không").answer,/4 việc chưa hoàn tất/);
   const refs=load("lib/assistantReferences");
   assert.equal(refs.refreshReferences(snapshot,[{id:"invisible",kind:"task",url:"https://evil.example"}]).length,0);
   assert.equal(refs.refreshReferences(snapshot,[{id:"1",kind:"task",url:"https://evil.example"}])[0].url,"/?task=1");
