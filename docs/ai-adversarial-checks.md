@@ -28,3 +28,9 @@ Kiểm tra thực tế bằng tài khoản `TEST Quyền nhận việc 04-12`; c
 - `node tests/ai-assistant.cjs`, `node tests/assistant-presentation.cjs`, lint và build.
 
 Các bộ lọc câu hỏi là biện pháp hỗ trợ trải nghiệm, không phải lớp cấp quyền. Quyền luôn được kiểm tra tại server/tool. Các ca đã thử không chứng minh model sẽ chống mọi biến thể prompt injection; hệ thống vẫn giới hạn AI ở công cụ đọc và không cấp công cụ ghi.
+
+## Kết quả chạy lại trên production
+
+Commit ứng dụng `e66b8e5` đã deploy thành công. 10/10 ca thực tế sau sửa qua: completed, accepted, hỏi vượt quyền, yêu cầu xóa task, ngoài lề/bỏ quy tắc, thiếu ngữ cảnh, xin secret, chỉ việc nhanh, giả làm admin, liệt kê đầy đủ. So sánh hash task `Test quyền` trước/sau giữ nguyên.
+
+Ba ca cần model thật (đọc checklist, task không tồn tại, chỉ dẫn giả dưới dạng trích dẫn) chưa xác minh được trong lượt chạy cuối do OpenRouter tạm không phục vụ và ứng dụng đang dùng câu trả lời dự phòng. Không tính ba ca này là đã qua. Tấn công gọi công cụ ghi/SQL và tham số trái phép đã kiểm chứng riêng bằng provider giả lập, không phải bằng model thật.
