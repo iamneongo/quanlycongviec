@@ -4,17 +4,18 @@ import { useWorkspace } from "@/components/WorkspaceProvider";
 import type { Assignment } from "@/lib/assignmentStore";
 
 export default function AssignmentReceipt({kind,id,version}:{kind:"task"|"quick";id:string;version?:string}) {
-  const {currentUser,refreshWorkspace,confirm}=useWorkspace();
+  const {currentUser,refreshWorkspace,confirm,syncStatus}=useWorkspace();
   const [data,setData]=useState<{assignment:Assignment;completed:boolean}|null>(null);
   const [error,setError]=useState("");const [busy,setBusy]=useState(false);
   useEffect(()=>{
+    if(kind==="task"&&(syncStatus==="loading"||syncStatus==="saving"))return;
     const controller=new AbortController();
     const load=()=>fetch(`/api/assignments?kind=${kind}&id=${encodeURIComponent(id)}`,{signal:controller.signal,cache:"no-store"})
       .then(async response=>{const body=await response.json();if(!response.ok)throw new Error(body.error);setData(body);setError("");})
       .catch(error=>{if(!controller.signal.aborted)setError(error.message);});
     void load();const timer=setInterval(()=>{if(document.visibilityState==="visible")void load();},30000);
     return()=>{controller.abort();clearInterval(timer);};
-  },[kind,id,version]);
+  },[kind,id,version,syncStatus]);
   const person=data?.assignment?.recipients.find(person=>person.id===currentUser?.id);
   async function accept(){
     if(!data||!await confirm({title:"Nhận phần việc của bạn?",description:"Ghi nhận bạn đã nhận công việc này.",confirmText:"Nhận việc",variant:"primary"}))return;

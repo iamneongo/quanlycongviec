@@ -56,7 +56,7 @@ export default function AssistantPage(){
     {loading?<div role="status" className="p-8 text-sm">Đang tải công việc…</div>:<div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]">
       <section aria-label="Trò chuyện với trợ lý" className="flex min-h-[480px] min-w-0 flex-col p-4 sm:p-7">
         {!enabled&&<p className="mb-4 rounded-lg bg-[var(--notion-hover)] p-3 text-sm">AI chưa được bật. Bạn vẫn có thể xem thống kê và mở công việc bên cạnh.</p>}
-        <div className="min-h-0 flex-1 space-y-5 lg:max-h-[calc(100dvh-330px)] lg:overflow-y-auto">
+        <div className="min-h-[180px] max-h-[52dvh] flex-1 space-y-5 overflow-y-auto lg:min-h-0 lg:max-h-[calc(100dvh-330px)]">
           {!messages.length&&<div className="py-5"><h2 className="text-lg font-semibold">Nắm việc cần làm, bắt đầu từ đây</h2><p className="mt-2 max-w-lg text-sm leading-6 text-[var(--notion-muted)]">Trợ lý chỉ dùng công việc bạn được phép xem. Muốn được gợi ý cách làm, hãy nêu tên công việc cụ thể.</p></div>}
           {messages.map(message=><article key={message.id} className={message.role==="user"?"ml-auto max-w-[90%] rounded-lg bg-[var(--notion-hover)] px-4 py-3":"max-w-[70ch] py-1"}><p className="mb-1 text-xs font-medium text-[var(--notion-muted)]">{message.role==="user"?"Bạn":"Trợ lý"}</p><p className="whitespace-pre-wrap break-words text-sm leading-7">{message.content}</p></article>)}
           {busy&&<p role="status" className="flex items-center gap-2 text-sm text-[var(--notion-muted)]"><Loader2 size={16} className="animate-spin"/>Đang kiểm tra công việc và soạn trả lời…</p>}<div ref={endRef}/>
