@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import CustomSelect from "@/components/CustomSelect";
 import {
   Board,
   BoardKind,
@@ -105,7 +106,11 @@ export default function BoardSettings({
           className="mt-2 flex flex-wrap items-end gap-3 rounded-lg border border-[var(--notion-border)] p-3"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (saving || (kind==="outsource"&&!partnerName.trim())) return;
+            if (
+              saving ||
+              (kind === "outsource" ? !partnerName.trim() : !departmentId)
+            )
+              return;
             setSaving(true);
             try {
               const ok = await confirm({
@@ -157,23 +162,23 @@ export default function BoardSettings({
               className={fieldClass}
             />
           ) : (
-            <label className="grid gap-1">
-              Phòng ban phụ trách
-              <select
-                required
-                aria-label="Phòng ban phụ trách bảng"
+            <div className="grid gap-1 text-[12px]">
+              <span>Phòng ban phụ trách</span>
+              <CustomSelect
+                title="Phòng ban phụ trách bảng"
                 value={departmentId}
-                onChange={(e) => setDepartmentId(e.target.value)}
+                onChange={setDepartmentId}
+                searchable
+                searchPlaceholder="Tìm phòng ban…"
+                placeholder="Chọn phòng ban"
+                emptyText="Không tìm thấy phòng ban"
+                options={departments.map((department) => ({
+                  value: department.id,
+                  label: department.name,
+                }))}
                 className={fieldClass}
-              >
-                <option value="">Chọn phòng ban</option>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+              />
+            </div>
           )}
           {kind === "construction" && (
             <>
@@ -211,7 +216,7 @@ export default function BoardSettings({
           )}
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || (kind !== "outsource" && !departmentId)}
             className="rounded-md bg-[#2383e2] px-3 py-1.5 text-white disabled:opacity-50"
           >
             Lưu

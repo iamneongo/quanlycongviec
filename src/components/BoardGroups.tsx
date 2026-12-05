@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import CustomSelect from "@/components/CustomSelect";
 import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { Board, BoardKind, CreateBoardInput, Department } from "@/types/board";
 import { groupBoards } from "@/lib/boardGroups";
@@ -47,6 +48,9 @@ export default function BoardGroups({
       ? statusSelection.status
       : activeStatus;
   const [creating, setCreating] = useState<BoardKind | null>(null);
+  const [createDepartmentId, setCreateDepartmentId] = useState(
+    departments[0]?.id ?? "",
+  );
   const [partnerName, setPartnerName] = useState("");
   const [partnerType, setPartnerType] = useState<"company" | "individual">(
     "company",
@@ -93,6 +97,7 @@ export default function BoardGroups({
         const items = boards.filter((b) => (b.kind ?? "construction") === kind);
         const openCreation = () => {
           setCreating(kind);
+          setCreateDepartmentId(departments[0]?.id ?? "");
           setPartnerName("");
           setPartnerType("company");
           setClosed((prev) => ({ ...prev, [kind]: false }));
@@ -117,7 +122,9 @@ export default function BoardGroups({
                   )}
                   <span className="truncate">{BOARD_KIND_LABELS[kind]}</span>
                   <span className="ml-1 text-[11px] font-normal tabular-nums text-[var(--notion-muted)]">
-                    {kind==="construction"?items.length:groupBoards(items,kind,departments).length}
+                    {kind === "construction"
+                      ? items.length
+                      : groupBoards(items, kind, departments).length}
                   </span>
                 </button>
               ) : (
@@ -145,14 +152,18 @@ export default function BoardGroups({
                   e.preventDefault();
                   const data = new FormData(e.currentTarget);
                   const title = String(data.get("title") ?? "").trim();
-                  if (!title || (kind==="outsource"&&!partnerName.trim())) return;
+                  if (
+                    !title ||
+                    (kind === "outsource"
+                      ? !partnerName.trim()
+                      : !createDepartmentId)
+                  )
+                    return;
                   onCreate?.({
                     title,
                     kind,
                     departmentId:
-                      kind === "outsource"
-                        ? ""
-                        : String(data.get("departmentId") ?? ""),
+                      kind === "outsource" ? "" : createDepartmentId,
                     partnerName:
                       kind === "outsource" ? partnerName.trim() : undefined,
                     partnerType: kind === "outsource" ? partnerType : undefined,
@@ -186,23 +197,23 @@ export default function BoardGroups({
                     className={fieldClass}
                   />
                 ) : (
-                  <label className="block text-[11px]">
-                    Phòng ban phụ trách
-                    <select
-                      required
-                      name="departmentId"
-                      aria-label="Phòng ban phụ trách"
-                      defaultValue={departments[0]?.id ?? ""}
+                  <div className="grid gap-1 text-[12px]">
+                    <span>Phòng ban phụ trách</span>
+                    <CustomSelect
+                      title="Phòng ban phụ trách"
+                      value={createDepartmentId}
+                      onChange={setCreateDepartmentId}
+                      searchable
+                      searchPlaceholder="Tìm phòng ban…"
+                      placeholder="Chọn phòng ban"
+                      emptyText="Không tìm thấy phòng ban"
+                      options={departments.map((department) => ({
+                        value: department.id,
+                        label: department.name,
+                      }))}
                       className={fieldClass}
-                    >
-                      <option value="">Chọn phòng ban</option>
-                      {departments.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                    />
+                  </div>
                 )}
                 {kind === "construction" && (
                   <>
@@ -234,6 +245,7 @@ export default function BoardGroups({
                   </button>
                   <button
                     type="submit"
+                    disabled={kind !== "outsource" && !createDepartmentId}
                     className="rounded bg-[#2383e2] px-3 py-1 text-white"
                   >
                     Tạo
