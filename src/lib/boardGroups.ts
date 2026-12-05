@@ -7,7 +7,12 @@ export function groupBoards(
 ) {
   const groups = new Map<
     string,
-    { key: string; title: string; boards: Board[] }
+    {
+      key: string;
+      title: string;
+      partnerType?: "company" | "individual";
+      boards: Board[];
+    }
   >();
   for (const board of boards.filter((board) => board.kind === kind)) {
     const name = board.partnerName?.trim();
@@ -22,9 +27,18 @@ export function groupBoards(
         ? (departments.find((d) => d.id === board.departmentId)?.name ??
           "Chưa chọn phòng ban")
         : name
-          ? `${name} · ${board.partnerType === "individual" ? "Cá nhân" : "Công ty"}`
+          ? name
           : "Chưa chọn đối tác";
-    if (!groups.has(key)) groups.set(key, { key, title, boards: [] });
+    if (!groups.has(key))
+      groups.set(key, {
+        key,
+        title,
+        partnerType:
+          kind === "outsource" && name
+            ? (board.partnerType ?? "company")
+            : undefined,
+        boards: [],
+      });
     groups.get(key)!.boards.push(board);
   }
   return [...groups.values()];

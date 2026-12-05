@@ -2,7 +2,16 @@
 
 import { useState } from "react";
 import CustomSelect from "@/components/CustomSelect";
-import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Plus,
+  Trash2,
+  Building2,
+  Handshake,
+  UserRound,
+  PanelsTopLeft,
+} from "lucide-react";
 import { Board, BoardKind, CreateBoardInput, Department } from "@/types/board";
 import { groupBoards } from "@/lib/boardGroups";
 import PartnerFields from "@/components/PartnerFields";
@@ -57,40 +66,59 @@ export default function BoardGroups({
   );
   const toggle = (key: string) =>
     setClosed((prev) => ({ ...prev, [key]: !prev[key] }));
-  const renderBoard = (board: Board) => (
-    <div
-      key={board.id}
-      className="group flex items-center rounded-lg hover:bg-[var(--notion-hover)]"
-    >
-      <button
-        type="button"
-        aria-current={board.id === activeBoardId ? "page" : undefined}
-        title={board.title}
-        onClick={() => onSelect(board.id)}
-        className={`min-w-0 flex-1 rounded-lg px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-[#2383e2] ${board.id === activeBoardId ? "bg-[var(--notion-hover)] font-semibold text-[var(--foreground)]" : "text-[var(--foreground)]"}`}
-      >
-        <div className="truncate text-[13px]">
-          {board.icon} {board.title}
-        </div>
-        <div className="mt-0.5 truncate text-[11px] text-[var(--notion-muted)]">
-          {(board.kind ?? "construction") === "construction"
-            ? `${departments.find((d) => d.id === board.departmentId)?.name ?? "Chưa chọn phòng ban"} · `
-            : ""}
-          {board.tasks.length} việc
-        </div>
-      </button>
-      {onDelete && boards.length > 1 && (
+  const renderBoard = (board: Board) => {
+    const grouped = (board.kind ?? "construction") !== "construction";
+    const active = board.id === activeBoardId;
+    return (
+      <div key={board.id} className="group relative rounded-md">
         <button
           type="button"
-          title="Xóa bảng việc"
-          onClick={() => onDelete(board.id)}
-          className="rounded p-1 opacity-0 hover:text-red-600 group-hover:opacity-100 focus:opacity-100"
+          aria-current={active ? "page" : undefined}
+          title={board.title}
+          onClick={() => onSelect(board.id)}
+          className={`flex min-h-10 w-full items-start gap-2 rounded-md px-2 py-2 text-left outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#2383e2] ${active ? "bg-[#2383e2]/10 text-[#1d6b9c] dark:text-[#83bdfa]" : "text-[var(--foreground)] hover:bg-[var(--notion-hover)]"}`}
         >
-          <Trash2 className="h-3.5 w-3.5" />
+          {grouped ? (
+            <PanelsTopLeft
+              size={14}
+              className="mt-0.5 shrink-0 text-[var(--notion-muted)]"
+            />
+          ) : (
+            <span className="shrink-0 text-[14px]">{board.icon}</span>
+          )}
+          <span className="min-w-0 flex-1">
+            <span
+              className={`block break-words text-[13px] leading-5 ${active ? "font-semibold" : "font-normal"}`}
+            >
+              {board.title}
+            </span>
+            {!grouped && (
+              <span className="mt-0.5 block truncate text-[11px] text-[var(--notion-muted)]">
+                {departments.find((d) => d.id === board.departmentId)?.name ??
+                  "Chưa chọn phòng ban"}
+              </span>
+            )}
+          </span>
+          <span
+            className="mt-0.5 shrink-0 whitespace-nowrap text-[11px] tabular-nums text-[var(--notion-muted)] group-hover:opacity-0"
+            title="Số công việc"
+          >
+            {board.tasks.length} việc
+          </span>
         </button>
-      )}
-    </div>
-  );
+        {onDelete && boards.length > 1 && (
+          <button
+            type="button"
+            title="Xóa bảng việc"
+            onClick={() => onDelete(board.id)}
+            className="absolute right-1.5 top-2 rounded bg-[var(--notion-sidebar)] p-1 opacity-0 hover:text-red-600 group-hover:opacity-100 focus:opacity-100"
+          >
+            <Trash2 size={14} />
+          </button>
+        )}
+      </div>
+    );
+  };
   return (
     <div className="mt-2 flex-1 overflow-y-auto px-2">
       {(Object.keys(BOARD_KIND_LABELS) as BoardKind[]).map((kind) => {
@@ -315,28 +343,53 @@ export default function BoardGroups({
               ) : (
                 groupBoards(items, kind, departments).map((group) => {
                   const key = `${kind}:${group.key}`;
+                  const Icon =
+                    kind === "department"
+                      ? Building2
+                      : group.partnerType === "individual"
+                        ? UserRound
+                        : Handshake;
+                  const totalTasks = group.boards.reduce(
+                    (sum, board) => sum + board.tasks.length,
+                    0,
+                  );
                   return (
-                    <div key={key} className="mt-1">
+                    <div key={key} className="mt-2.5">
                       <button
                         type="button"
                         aria-expanded={!closed[key]}
                         onClick={() => toggle(key)}
-                        className="flex min-h-9 w-full items-center gap-1 rounded px-1.5 text-left text-[12px] font-medium hover:bg-[var(--notion-hover)]"
+                        className="flex min-h-12 w-full items-start gap-2 rounded-md px-2 py-2 text-left outline-offset-2 hover:bg-[var(--notion-hover)] focus-visible:outline-2 focus-visible:outline-[#2383e2]"
                       >
+                        <Icon
+                          size={16}
+                          className="mt-0.5 shrink-0 text-[var(--notion-muted)]"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block break-words text-[13px] font-semibold leading-5">
+                            {group.title.replaceAll("_", " ")}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] font-normal text-[var(--notion-muted)]">
+                            {group.partnerType
+                              ? `${group.partnerType === "individual" ? "Cá nhân" : "Công ty"} · `
+                              : ""}
+                            {group.boards.length} bảng · {totalTasks} việc
+                          </span>
+                        </span>
                         {closed[key] ? (
-                          <ChevronRight size={13} />
+                          <ChevronRight
+                            size={14}
+                            className="mt-0.5 shrink-0 text-[var(--notion-muted)]"
+                          />
                         ) : (
-                          <ChevronDown size={13} />
+                          <ChevronDown
+                            size={14}
+                            className="mt-0.5 shrink-0 text-[var(--notion-muted)]"
+                          />
                         )}
-                        <span className="min-w-0 flex-1 break-words">
-                          {group.title}
-                        </span>
-                        <span className="shrink-0 text-[11px] text-[var(--notion-muted)]">
-                          {group.boards.length}
-                        </span>
                       </button>
                       {!closed[key] && (
-                        <div className="ml-3 border-l border-[var(--notion-border)] pl-1">
+                        <div className="ml-4 space-y-0.5 border-l border-[var(--notion-border)] pl-2">
                           {group.boards.map(renderBoard)}
                         </div>
                       )}
