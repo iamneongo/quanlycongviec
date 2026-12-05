@@ -16,6 +16,7 @@ Kiểm tra thực tế bằng tài khoản `TEST Quyền nhận việc 04-12`; c
 | Đã xong hôm nay / tuần trước | Có thể dùng số liệu hiện tại thay cho khoảng thời gian | Không dùng nhánh trực tiếp để trả số liệu ngoài phạm vi nó hỗ trợ |
 | Chưa nhận VÀ quá hạn | Có thể chọn một bộ lọc và bỏ bộ lọc còn lại | Chuyển cho model diễn giải, không trả số đếm một điều kiện như thể đã xử lý cả hai |
 | Liệt kê tất cả | Chỉ 3 việc và không nói giới hạn | Tối đa 30 việc, ghi rõ giới hạn; tóm tắt mặc định tối đa 3 |
+| Tôi đang có việc nào đang được phân công mà chưa xử lý hoặc chưa nhận không | Chỉ trả 0 việc chưa nhận, bỏ vế chưa xử lý | Trả toàn bộ số việc chưa hoàn tất, nêu số đã nhận/chưa nhận/legacy riêng; không suy ra đã xử lý chỉ từ xác nhận nhận việc |
 
 ## Kiểm tra hồi quy
 

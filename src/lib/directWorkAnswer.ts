@@ -10,14 +10,17 @@ export function directWorkAnswer(actor:StaffUser,snapshot:AssistantSnapshot,ques
   const q=normalizeQuestion(question);
   if(policyReply(actor,question))return null;
   if(/huong dan|cach lam|goi y|giai thich|soan |phan tich|so sanh|checklist|mo ta|lich su|tai lieu|noi dung file|du an|cong trinh|\bgroup\b|tuan|thang|nam truoc|hom qua|hom nay|ngay mai|\d{1,2}[/-]\d{1,2}/.test(q))return null;
-  const pending=/chua nhan/.test(q),accepted=/da nhan/.test(q),overdue=/qua han|tre han/.test(q);
+  // 'Unfinished OR unaccepted' must not discard the unfinished half of the question.
+  // Receipt alone cannot establish whether actual work has started or finished.
+  const unresolvedOrPending=/(?:chua (?:xu ly|hoan thanh|hoan tat|xong)).{0,25}(?:hoac|hay).{0,25}chua nhan|chua nhan.{0,25}(?:hoac|hay).{0,25}chua (?:xu ly|hoan thanh|hoan tat|xong)/.test(q);
+  const pending=/chua nhan/.test(q)&&!unresolvedOrPending,accepted=/da nhan/.test(q),overdue=/qua han|tre han/.test(q);
   const completed=/(?:da |viec )hoan (?:thanh|tat)|da xong/.test(q)&&!/chua hoan|can hoan|chua xong/.test(q);
   const soon=/sap.{0,15}han|den han/.test(q);
   const states:State[]=[];
   if(pending)states.push("pending");if(accepted)states.push("accepted");if(completed)states.push("completed");if(overdue)states.push("overdue");if(soon)states.push("soon");
   // A multi-condition question needs interpretation, never silently choose one condition.
   if(states.length>1)return null;
-  if(!states.length&&!/duoc giao|dang (lam|giu)|dang co.*(viec|task)|(?:toi|minh).*(?:viec|task).*(?:can|hoan thanh|xu ly)|thong ke|tong hop|tinh hinh|bao nhieu (viec|task)|(?:viec|task) (?:toi|minh) (?:dang|duoc)|con.*(viec|task)|uu tien/.test(q))return null;
+  if(!states.length&&!unresolvedOrPending&&!/duoc giao|dang (lam|giu)|dang co.*(viec|task)|(?:toi|minh).*(?:viec|task).*(?:can|hoan thanh|xu ly)|thong ke|tong hop|tinh hinh|bao nhieu (viec|task)|(?:viec|task) (?:toi|minh) (?:dang|duoc)|con.*(viec|task)|uu tien/.test(q))return null;
   const state=states[0]??"open";
   const named=(snapshot.members??[]).filter(member=>q.includes(normalizeQuestion(member.name))).sort((a,b)=>b.name.length-a.name.length);
   if(named.length>1)return null;
@@ -64,5 +67,6 @@ export function directWorkAnswer(actor:StaffUser,snapshot:AssistantSnapshot,ques
   const legacy=stats.unknown&&["open","pending","accepted"].includes(state)?`${stats.unknown} việc cũ chưa đủ thông tin xác định ai đã nhận; mình không tính những việc này là chưa nhận.`:"";
   const more=items.length>limit?`Đang hiển thị ${limit}/${items.length} việc.${full?" Hãy hỏi phạm vi hẹp hơn để xem tiếp.":" Bạn có thể yêu cầu liệt kê tất cả."}`:"";
   if(kind)bullets.unshift(`Chỉ tính ${kind==="quick"?"việc nhanh":"việc outsource"}.`);
-  return {answer:[lines[state],bullets.join("\n"),more,legacy].filter(Boolean).join("\n\n"),references:picked.map(({id,kind,title,boardTitle,url})=>({id,kind,title,boardTitle,url}))};
+  const clarification=unresolvedOrPending?"Mình tính việc chưa hoàn tất để bạn không bỏ sót; xác nhận đã nhận chưa cho biết công việc đã bắt đầu hay xử lý xong.":"";
+  return {answer:[lines[state],bullets.join("\n"),more,legacy,clarification].filter(Boolean).join("\n\n"),references:picked.map(({id,kind,title,boardTitle,url})=>({id,kind,title,boardTitle,url}))};
 }

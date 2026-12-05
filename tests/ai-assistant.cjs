@@ -131,6 +131,12 @@ function load(name) {
   assert.equal(directWorkAnswer(users[0],adversarial,"Tôi còn việc gì chưa nhận?").references.length,3);
   assert.equal(directWorkAnswer(users[0],adversarial,"Tôi có việc nào quá hạn?").references.length,1);
   assert.equal(directWorkAnswer(users[0],adversarial,"Tôi có việc nào chưa nhận và quá hạn?"),null);
+  const combinedQuestion="hi chào bạn, tôi đang có việc nào đang được phân công mà chưa xử lý hoặc chưa nhận không";
+  const combined=directWorkAnswer(users[0],adversarial,combinedQuestion);
+  assert.match(combined.answer,/6 việc chưa hoàn tất/);assert.match(combined.answer,/3.*việc chưa nhận/);
+  assert.ok(combined.references.some(reference=>reference.id==="1"));
+  assert.match(directWorkAnswer(users[0],adversarial,"Tôi có việc nào chưa nhận hoặc chưa xử lý không?").answer,/6 việc chưa hoàn tất/);
+  assert.match(directWorkAnswer(users[0],adversarial,"Tôi có việc nào chưa xử lý và chưa nhận không?").answer,/3 việc chưa nhận/);
   assert.equal(directWorkAnswer(users[0],adversarial,"Tôi muốn xem Nguyễn Văn B đang có bao nhiêu việc?"),null);
   assert.equal(directWorkAnswer(users[0],adversarial,"Tôi có bao nhiêu việc đã hoàn thành tuần trước?"),null);
   assert.equal(directWorkAnswer(users[0],adversarial,"So sánh việc của tôi và của Nguyễn Văn B"),null);
