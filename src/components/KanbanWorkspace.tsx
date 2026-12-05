@@ -763,7 +763,7 @@ export function KanbanWorkspace() {
             </div>
           </div>
 
-          <BoardSettings key={activeBoard.id} board={activeBoard} departments={departments} canEdit={canManageBoard} confirm={confirm} onSave={(patch) => updateActiveBoard((board) => ({ ...board, ...patch }))} />
+          <BoardSettings key={activeBoard.id} board={activeBoard} boards={boards} departments={departments} canEdit={canManageBoard} confirm={confirm} onSave={(patch) => updateActiveBoard((board) => ({ ...board, ...patch }))} />
 
           {/* Notion View Switcher + Search + Compact Filter + New Button */}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--notion-border)] pb-3">

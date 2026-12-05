@@ -142,6 +142,8 @@ export type BoardLifecycleStatus = "in_progress" | "completed";
 export interface CreateBoardInput {
   title: string;
   kind?: BoardKind;
+  partnerName?: string;
+  partnerType?: "company" | "individual";
   lifecycleStatus?: BoardLifecycleStatus;
   departmentId?: string;
   clientName?: string;
@@ -150,6 +152,8 @@ export interface CreateBoardInput {
 
 export interface Board {
   kind?: BoardKind;
+  partnerName?: string;
+  partnerType?: "company" | "individual";
   lifecycleStatus?: BoardLifecycleStatus;
   id: string;
   departmentId: string;

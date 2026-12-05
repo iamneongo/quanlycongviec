@@ -237,7 +237,9 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       const defaultDeptId = departments[0]?.id ?? "";
       const newBoard: Board = {
         id: `board-${ts}`,
-        departmentId: input.departmentId || defaultDeptId,
+        departmentId: input.kind === "outsource" ? "" : input.departmentId || defaultDeptId,
+        partnerName: input.partnerName,
+        partnerType: input.partnerType,
         kind: input.kind ?? "construction",
         lifecycleStatus: input.lifecycleStatus ?? "in_progress",
         icon: input.kind === "department" ? "🏢" : input.kind === "outsource" ? "🤝" : "🏗️",

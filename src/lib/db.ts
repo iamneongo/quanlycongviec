@@ -79,6 +79,8 @@ export async function createTables(client: PoolClient) {
     ALTER TABLE boards ADD COLUMN IF NOT EXISTS location TEXT;
     ALTER TABLE boards ADD COLUMN IF NOT EXISTS project_status TEXT DEFAULT 'design';
     ALTER TABLE boards ADD COLUMN IF NOT EXISTS project_lead TEXT;
+    ALTER TABLE boards ADD COLUMN IF NOT EXISTS partner_name TEXT;
+    ALTER TABLE boards ADD COLUMN IF NOT EXISTS partner_type TEXT;
     ALTER TABLE boards ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'construction';
     ALTER TABLE boards ADD COLUMN IF NOT EXISTS lifecycle_status TEXT;
     UPDATE boards SET lifecycle_status = CASE WHEN project_status = 'completed'
@@ -210,13 +212,15 @@ export async function loadWorkspaceFromDb(): Promise<{
       location: string | null;
       kind: Board["kind"];
       lifecycle_status: Board["lifecycleStatus"];
+      partner_name: string | null;
+      partner_type: Board["partnerType"] | null;
       project_status: ProjectStatus | null;
       project_lead: string | null;
       columns: Board["columns"];
       timeline_steps: Board["timelineSteps"];
     }>(
       `SELECT id, department_id, icon, title, description,
-              client_name, location, project_status, project_lead, kind, lifecycle_status,
+              client_name, location, project_status, project_lead, kind, lifecycle_status, partner_name, partner_type,
               columns, timeline_steps
        FROM boards ORDER BY sort_order ASC`
     );
@@ -296,6 +300,8 @@ export async function loadWorkspaceFromDb(): Promise<{
         id: b.id,
         kind: b.kind ?? "construction",
         lifecycleStatus: b.lifecycle_status ?? "in_progress",
+        partnerName: b.partner_name ?? undefined,
+        partnerType: b.partner_type ?? undefined,
         departmentId: b.department_id,
         icon: b.icon,
         title: b.title,
@@ -792,6 +798,7 @@ function stableStringify(value: unknown): string {
 function boardMetadata(board: Board): unknown {
   return {
     kind: board.kind ?? "construction", lifecycleStatus: board.lifecycleStatus ?? (board.projectStatus === "completed" ? "completed" : "in_progress"),
+    partnerName: board.partnerName ?? null, partnerType: board.partnerType ?? null,
     id: board.id, departmentId: board.departmentId, icon: board.icon,
     title: board.title, description: board.description,
     clientName: board.clientName, location: board.location,
@@ -936,9 +943,9 @@ export async function saveWorkspaceToDb(
         `INSERT INTO boards (
           id, department_id, icon, title, description,
           client_name, location, project_status, project_lead,
-          columns, timeline_steps, sort_order, kind, lifecycle_status
+          columns, timeline_steps, sort_order, kind, lifecycle_status, partner_name, partner_type
         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, $13, $14)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, $13, $14, $15, $16)
          ON CONFLICT (id) DO UPDATE SET
            department_id = EXCLUDED.department_id,
            icon = EXCLUDED.icon,
@@ -952,7 +959,8 @@ export async function saveWorkspaceToDb(
            timeline_steps = EXCLUDED.timeline_steps,
            sort_order = EXCLUDED.sort_order,
            kind = EXCLUDED.kind,
-           lifecycle_status = EXCLUDED.lifecycle_status`,
+           lifecycle_status = EXCLUDED.lifecycle_status,
+           partner_name = EXCLUDED.partner_name, partner_type = EXCLUDED.partner_type`,
         [
           b.id,
           b.departmentId || null,
@@ -968,6 +976,8 @@ export async function saveWorkspaceToDb(
           i,
           b.kind ?? "construction",
           b.lifecycleStatus ?? (b.projectStatus === "completed" ? "completed" : "in_progress"),
+          b.partnerName?.trim() || null,
+          b.partnerType ?? null,
         ]
       );
 
