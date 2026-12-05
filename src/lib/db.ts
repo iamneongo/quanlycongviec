@@ -1,3 +1,4 @@
+import { syncBoardAssignments } from "@/lib/assignmentStore";
 import { Pool, PoolClient } from "pg";
 import { INITIAL_BOARDS, INITIAL_DEPARTMENTS } from "@/data/initialData";
 import {
@@ -164,17 +165,18 @@ export async function createTables(client: PoolClient) {
   `);
 }
 
-export async function loadWorkspaceFromDb(): Promise<{
+export async function loadWorkspaceFromDb(transactionClient?: PoolClient): Promise<{
   departments: Department[];
   boards: Board[];
   users: StaffUser[];
   revision: number;
 }> {
-  const pool = getPool();
-  const client = await pool.connect();
+  const client = transactionClient ?? await getPool().connect();
   try {
-    await createTables(client);
-    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    if (!transactionClient) {
+      await createTables(client);
+      await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    }
     const revisionRow = await client.query<{ revision: string }>(
       "SELECT revision::text AS revision FROM workspace_meta WHERE id = TRUE"
     );
@@ -323,7 +325,7 @@ export async function loadWorkspaceFromDb(): Promise<{
       };
     });
 
-    await client.query("COMMIT");
+    if (!transactionClient) await client.query("COMMIT");
     return {
       revision: Number(revisionRow.rows[0]?.revision ?? 0),
       departments: deptRows.rows,
@@ -344,10 +346,10 @@ export async function loadWorkspaceFromDb(): Promise<{
       })),
     };
   } catch (error) {
-    await client.query("ROLLBACK");
+    if (!transactionClient) await client.query("ROLLBACK");
     throw error;
   } finally {
-    client.release();
+    if (!transactionClient) client.release();
   }
 }
 
@@ -1025,6 +1027,7 @@ export async function saveWorkspaceToDb(
       }
     }
 
+    await syncBoardAssignments(client, safeBoards, current.boards);
     const nextVersion = await client.query<{ revision: string }>(
       "UPDATE workspace_meta SET revision = revision + 1 WHERE id = TRUE RETURNING revision::text AS revision"
     );

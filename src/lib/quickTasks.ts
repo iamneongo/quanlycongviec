@@ -1,3 +1,4 @@
+import { ensureAssignmentTables, syncAssignment } from "@/lib/assignmentStore";
 import { archiveItem } from "@/lib/trashStore";
 import { randomUUID } from "node:crypto";
 import { PoolClient } from "pg";
@@ -143,7 +144,11 @@ export async function createQuickTask(actor: StaffUser, input: { id: string; tit
     [input.id,input.title,actor.id,ids[0],input.dueDate || null,JSON.stringify([{ action:"created", actor:actor.name, at:new Date().toISOString() }]),ids]);
     const task = await readTask(client,input.id);
     if (!task || task.creatorId !== actor.id || task.title !== input.title || JSON.stringify((task.assignees??[]).map(user=>user.id).sort()) !== JSON.stringify(ids) || task.dueDate !== (input.dueDate || null)) throw new QuickTaskError("Mã yêu cầu đã được sử dụng.",409);
-    if (result.rowCount) for(const id of ids) await notify(client,id,actor,task,false);
+    if (result.rowCount) {
+      await ensureAssignmentTables(client);
+      await syncAssignment(client,"quick",task.id,JSON.stringify(ids),task.assignees??[],false);
+      for(const id of ids) await notify(client,id,actor,task,false);
+    }
     await client.query("COMMIT"); return task;
   } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
 }

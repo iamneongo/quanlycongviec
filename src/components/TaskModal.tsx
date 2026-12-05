@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import AssignmentReceipt from "@/components/AssignmentReceipt";
 import { createPortal } from "react-dom";
 import {
   ArrowRight,
@@ -678,36 +679,6 @@ export function TaskModal({
   );
   const canPerformHandoffOrComplete =
     isTaskCreatorManager || isSponsor || isAssignee;
-  const isWaitingAccept = Boolean(
-    activeHandoff && !activeHandoff.completedAt && !activeHandoff.acceptedAt
-  );
-  const canAcceptTask = Boolean(
-    isWaitingAccept &&
-      currentUser &&
-      activeHandoff &&
-      assigneeNames(activeHandoff).includes(currentUser.name)
-  );
-
-  const handleAcceptTask = () => {
-    if (!canAcceptTask || !activeHandoff || activeHandoff.acceptedAt) {
-      return;
-    }
-    const now = new Date().toISOString();
-    onUpdate({
-      ...task,
-      handoffs: handoffs.map((h) =>
-        h.id === activeHandoff.id ? { ...h, acceptedAt: now } : h
-      ),
-      history: [
-        ...(task.history ?? []),
-        makeHistory(
-          "accepted",
-          `Đã bấm nhận việc ở chặng ${activeHandoff.stepCode}`
-        ),
-      ],
-    });
-  };
-
   const handleHandoffSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canPerformHandoffOrComplete || uploadingFile) return;
@@ -1302,17 +1273,7 @@ export function TaskModal({
                 </h3>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                {canAcceptTask && (
-                  <button
-                    type="button"
-                    onClick={handleAcceptTask}
-                    title="Xác nhận đã nhận việc để bắt đầu tính thời gian xử lý"
-                    className="flex items-center gap-1 rounded-lg bg-[#195444] px-2.5 py-1 text-[12px] font-medium text-white hover:bg-[#144336]"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Nhận việc
-                  </button>
-                )}
+                <AssignmentReceipt kind="task" id={task.id} version={JSON.stringify([task.assignees,task.assignee,task.handoffs?.at(-1)?.id,task.completedAt])}/>
                 {columns.length > 0 &&
                   task.columnId !== columns[columns.length - 1].id && (
                     <button

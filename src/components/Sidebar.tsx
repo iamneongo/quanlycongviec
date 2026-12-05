@@ -10,6 +10,7 @@ import {
   LogOut,
   Users,
   Zap,
+  Bot,
   Trash2,
 } from "lucide-react";
 import { AppNotification, Board, CreateBoardInput, Department, StaffUser } from "@/types/board";
@@ -22,7 +23,7 @@ interface SidebarProps {
   boards: Board[];
   departments: Department[];
   activeBoardId: string;
-  activeRoute?: "board" | "staff" | "departments" | "reports" | "notifications" | "quick-tasks" | "trash";
+  activeRoute?: "board" | "staff" | "departments" | "reports" | "notifications" | "quick-tasks" | "trash" | "assistant";
   collapsed: boolean;
   currentUser: StaffUser | null;
   staffCount: number;
@@ -85,6 +86,8 @@ export function Sidebar({
       </div>
 
       <Link href="/quick-tasks" className={`mx-2 mt-2 flex items-center gap-2 rounded-md px-3 py-2 text-[13px] font-medium ${activeRoute === "quick-tasks" ? "bg-[var(--notion-hover)] text-[var(--foreground)]" : "hover:bg-[var(--notion-hover)]"}`}><Zap className="h-4 w-4 text-[#d9730d]" />Việc nhanh</Link>
+
+      <Link href="/assistant" className={`mx-2 mb-2 flex items-center gap-2 rounded-md px-3 py-2 text-[13px] font-medium ${activeRoute === "assistant" ? "bg-[var(--notion-hover)] text-[var(--foreground)]" : "hover:bg-[var(--notion-hover)]"}`}><Bot className="h-4 w-4 text-[#2383e2]" />Trợ lý AI</Link>
 
       <BoardGroups boards={boards} departments={departments} activeBoardId={activeRoute === "board" ? activeBoardId : undefined} onSelect={onSelectBoard} onCreate={onCreateProject} onDelete={onDeleteBoard} />
 

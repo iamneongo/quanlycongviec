@@ -410,8 +410,8 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const activeRoute: "board" | "staff" | "departments" | "reports" | "notifications" | "quick-tasks" | "trash" =
-    pathname.startsWith("/trash") ? "trash" : pathname.startsWith("/quick-tasks")
+  const activeRoute: "board" | "staff" | "departments" | "reports" | "notifications" | "quick-tasks" | "trash" | "assistant" =
+    pathname.startsWith("/assistant") ? "assistant" : pathname.startsWith("/trash") ? "trash" : pathname.startsWith("/quick-tasks")
       ? "quick-tasks"
       : pathname.startsWith("/notifications")
       ? "notifications"
