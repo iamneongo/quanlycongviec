@@ -881,6 +881,10 @@ export function TaskModal({
           </div>
         </div>
 
+        <div className="shrink-0 border-b border-[var(--notion-border)] px-6 py-3">
+          <AssignmentReceipt kind="task" id={task.id} version={JSON.stringify([task.assignees,task.assignee,task.handoffs?.at(-1)?.id,task.completedAt])}/>
+        </div>
+
         {/* Drawer Tabs */}
         <div className="flex items-center gap-1 border-b border-[var(--notion-border)] px-6 pt-1.5">
           <button
@@ -1273,7 +1277,6 @@ export function TaskModal({
                 </h3>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <AssignmentReceipt kind="task" id={task.id} version={JSON.stringify([task.assignees,task.assignee,task.handoffs?.at(-1)?.id,task.completedAt])}/>
                 {columns.length > 0 &&
                   task.columnId !== columns[columns.length - 1].id && (
                     <button
