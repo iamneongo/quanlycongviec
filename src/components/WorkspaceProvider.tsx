@@ -18,6 +18,7 @@ import {
   NotificationType,
   StaffUser,
 } from "@/types/board";
+import { WorkspaceSyncGuard } from "@/lib/workspaceSync";
 import { Sidebar } from "@/components/Sidebar";
 import { ConfirmDialog, ConfirmOptions } from "@/components/ConfirmDialog";
 import { Database, Loader2 } from "lucide-react";
@@ -113,6 +114,8 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const boardsRef = useRef<Board[]>([]);
   const saveBlockedRef = useRef(false);
   const saveEpochRef = useRef(0);
+  const syncGuardRef = useRef(new WorkspaceSyncGuard());
+  const backgroundRefreshRef = useRef<Promise<void> | null>(null);
 
   const fetchAll = useCallback(async () => {
     setSyncStatus("loading");
@@ -146,6 +149,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       setBoardsState(data.boards ?? []);
       boardsRef.current = data.boards ?? [];
       revisionRef.current = data.revision;
+      syncGuardRef.current.reset();
       saveEpochRef.current += 1;
       saveBlockedRef.current = false;
       setSaveBlocked(false);
@@ -173,6 +177,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     (nextDepartments: Department[], nextBoards: Board[]) => {
       if (saveBlockedRef.current) return;
       const saveEpoch = saveEpochRef.current;
+      const editVersion = syncGuardRef.current.edit();
       setSyncStatus("saving");
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
@@ -202,8 +207,9 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           }
           const result = (await res.json()) as { revision: number };
           revisionRef.current = result.revision;
+          syncGuardRef.current.saved(editVersion);
           setSaveError(null);
-          setSyncStatus("saved");
+          setSyncStatus(syncGuardRef.current.dirty ? "saving" : "saved");
         }).catch((error) => {
           setSaveError(error instanceof Error ? error.message : "Không thể lưu dữ liệu.");
           setSyncStatus("error");
@@ -223,13 +229,85 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     [departments, persistWorkspace]
   );
 
-  const refreshWorkspace = useCallback(async () => {
-    if (saveTimerRef.current) {
-      await new Promise((resolve) => setTimeout(resolve, 180));
+  // Poll without changing loading state or remounting an open task editor.
+  const refreshInBackground = useCallback((): Promise<void> => {
+    if (backgroundRefreshRef.current) return backgroundRefreshRef.current;
+    if (saveBlockedRef.current || syncGuardRef.current.dirty || revisionRef.current === null) {
+      return Promise.resolve();
     }
+    const version = syncGuardRef.current.capture();
+    const epoch = saveEpochRef.current;
+    const request = (async () => {
+      try {
+        const res = await fetch("/api/workspace", { cache: "no-store" });
+        if (res.status === 401) { router.replace("/login"); return; }
+        if (!res.ok) return;
+        const data = await res.json() as {
+          boards: Board[]; departments: Department[]; users?: StaffUser[]; revision: number;
+        };
+        if (saveBlockedRef.current || epoch !== saveEpochRef.current ||
+            !syncGuardRef.current.canApply(version) || data.revision === revisionRef.current) return;
+        boardsRef.current = data.boards;
+        revisionRef.current = data.revision;
+        setBoardsState(data.boards);
+        setDepartments(data.departments);
+        setUsers(data.users ?? []);
+        const requested = new URLSearchParams(window.location.search).get("board");
+        setActiveBoardId(prev => data.boards.some(b => b.id === requested) ? requested! :
+          data.boards.some(b => b.id === prev) ? prev : data.boards[0]?.id ?? "");
+      } catch {
+        // Preserve the current screen during temporary network failures; retry on next poll/focus.
+      }
+    })();
+    backgroundRefreshRef.current = request;
+    void request.finally(() => {
+      if (backgroundRefreshRef.current === request) backgroundRefreshRef.current = null;
+    });
+    return request;
+  }, [router]);
+
+  const waitForSaves = useCallback(async () => {
+    while (saveTimerRef.current) await new Promise(resolve => setTimeout(resolve, 180));
     await saveChainRef.current;
-    if (!saveBlockedRef.current) await fetchAll();
-  }, [fetchAll]);
+    return !saveBlockedRef.current && !syncGuardRef.current.dirty;
+  }, []);
+
+  const refreshWorkspace = useCallback(async () => {
+    if (await waitForSaves()) await fetchAll();
+  }, [fetchAll, waitForSaves]);
+
+  useEffect(() => {
+    if (!loaded || !currentUser) return;
+    const refresh = () => {
+      if (document.visibilityState === "visible") void refreshInBackground();
+    };
+    const timer = setInterval(refresh, 15000);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [loaded, currentUser, refreshInBackground]);
+
+  const openNotification = useCallback(async (n: AppNotification) => {
+    if (!n.boardId && n.taskId?.startsWith("quick-")) {
+      router.push(`/quick-tasks?task=${encodeURIComponent(n.taskId)}`);
+      window.dispatchEvent(new CustomEvent("open-quick-task", { detail: n.taskId }));
+    } else if (n.boardId) {
+      if (await waitForSaves()) await refreshInBackground();
+      setActiveBoardId(n.boardId);
+      router.push(`/?board=${encodeURIComponent(n.boardId)}${n.taskId ? `&task=${encodeURIComponent(n.taskId)}` : ""}`);
+      if (pathname === "/" && n.taskId) {
+        window.dispatchEvent(new CustomEvent("open-workspace-task", { detail: n.taskId }));
+      }
+    } else {
+      router.push(`/notifications?id=${encodeURIComponent(n.id)}`);
+    }
+  }, [pathname, router, waitForSaves, refreshInBackground]);
 
   const handleCreateProject = useCallback(
     (input: CreateBoardInput) => {
@@ -326,6 +404,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         );
         if (newestUnread) {
           setToastNotif(newestUnread);
+          void refreshInBackground();
         }
       }
       for (const n of list) {
@@ -335,7 +414,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore polling errors
     }
-  }, []);
+  }, [refreshInBackground]);
 
   useEffect(() => {
     if (!loaded || !currentUser) return;
@@ -370,6 +449,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     ) => {
       if (items.length === 0) return;
       try {
+        if (!(await waitForSaves())) return;
         await fetch("/api/notifications", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -379,7 +459,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         // best-effort notification
       }
     },
-    []
+    [waitForSaves]
   );
 
   const markNotificationRead = useCallback(async (id: string) => {
@@ -541,24 +621,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           notifications={notifications}
           onMarkNotificationRead={(id) => void markNotificationRead(id)}
           onMarkAllNotificationsRead={() => void markAllNotificationsRead()}
-          onOpenNotification={(n) => {
-            if (!n.boardId && n.taskId?.startsWith("quick-")) {
-              router.push(`/quick-tasks?task=${encodeURIComponent(n.taskId)}`);
-              window.dispatchEvent(new CustomEvent("open-quick-task", { detail: n.taskId }));
-              return;
-            }
-            const board = boards.find((item) => item.id === n.boardId);
-            const task = board?.tasks.find((item) => item.id === n.taskId);
-            if (board && task) {
-              setActiveBoardId(board.id);
-              router.push(`/?board=${encodeURIComponent(board.id)}&task=${encodeURIComponent(task.id)}`);
-              if (pathname === "/") {
-                window.dispatchEvent(new CustomEvent("open-workspace-task", { detail: task.id }));
-              }
-            } else {
-              router.push(`/notifications?id=${encodeURIComponent(n.id)}`);
-            }
-          }}
+          onOpenNotification={(n) => void openNotification(n)}
         />
         <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
           {children}
@@ -571,16 +634,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             void markNotificationRead(toastNotif.id);
             const target = toastNotif;
             setToastNotif(null);
-            if (!target.boardId && target.taskId?.startsWith("quick-")) {
-              router.push(`/quick-tasks?task=${encodeURIComponent(target.taskId)}`);
-              window.dispatchEvent(new CustomEvent("open-quick-task", { detail: target.taskId }));
-            } else if (target.boardId) {
-              setActiveBoardId(target.boardId);
-              const query = target.taskId
-                ? `/?board=${encodeURIComponent(target.boardId)}&task=${encodeURIComponent(target.taskId)}`
-                : `/?board=${encodeURIComponent(target.boardId)}`;
-              router.push(query);
-            }
+            void openNotification(target);
           }}
           className="fixed bottom-4 right-4 z-[110] w-[330px] cursor-pointer rounded-xl border border-[#2383e2]/40 bg-[var(--background)] p-3.5 shadow-2xl transition-all hover:border-[#2383e2]"
         >
