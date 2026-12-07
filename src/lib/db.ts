@@ -18,6 +18,7 @@ import { archiveItem, ensureTrash } from "@/lib/trashStore";
 
 declare global {
   var __pgPool: Pool | undefined;
+  var __workspaceSchema: { pool: Pool; ready: Promise<void> } | undefined;
 }
 
 export function getPool(): Pool {
@@ -36,6 +37,20 @@ export function getPool(): Pool {
 }
 
 export async function createTables(client: PoolClient) {
+  // ALTER TABLE takes exclusive locks. Run schema setup once per pool/process,
+  // shared across route bundles, rather than inside every concurrent request.
+  const pool=getPool();
+  if(globalThis.__workspaceSchema?.pool===pool)return globalThis.__workspaceSchema.ready;
+  const entry={pool,ready:Promise.resolve()};
+  entry.ready=initializeTables(client).catch(error=>{
+    if(globalThis.__workspaceSchema===entry)globalThis.__workspaceSchema=undefined;
+    throw error;
+  });
+  globalThis.__workspaceSchema=entry;
+  return entry.ready;
+}
+
+async function initializeTables(client: PoolClient) {
   await ensureTrash(client);
   await client.query(`
     CREATE TABLE IF NOT EXISTS departments (
