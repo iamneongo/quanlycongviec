@@ -20,6 +20,7 @@ const TYPE_ICON: Record<NotificationType, string> = {
   handoff: "➡️",
   revision: "↩️",
   accepted: "✅",
+  rejected: "↩️",
   status_changed: "🔄",
   file_uploaded: "📎",
   completed: "🎉",

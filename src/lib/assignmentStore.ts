@@ -3,7 +3,7 @@ import type { PoolClient } from "pg";
 import type { Board, StaffUser, Task } from "@/types/board";
 import { assigneeNames } from "@/lib/assignees";
 
-export interface Receipt { id: string; name: string; acceptedAt: string | null; unknown: boolean }
+export interface Receipt { id: string; name: string; acceptedAt: string | null; rejectedAt?: string | null; rejectionReason?: string; unknown: boolean }
 export interface Assignment { kind: "task" | "quick"; taskId: string; roundId: string; signature: string; recipients: Receipt[] }
 
 // Intentionally no task FK: workspace saves internally delete/reinsert task rows.

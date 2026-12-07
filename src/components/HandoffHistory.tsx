@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Check,
   ChevronDown,
@@ -33,12 +33,14 @@ export default function HandoffHistory({
   nowMs,
   completed,
   onPreview,
+  currentActions,
 }: {
   handoffs: HandoffEntry[];
   departments: Department[];
   nowMs: number;
   completed: boolean;
   onPreview: (document: DocumentItem) => void;
+  currentActions?: ReactNode;
 }) {
   const [showAll, setShowAll] = useState(false);
   const current = handoffs.find((step) => !step.completedAt);
@@ -59,7 +61,8 @@ export default function HandoffHistory({
   return (
     <div className="mt-3 space-y-3">
       {current && (
-        <div className="flex flex-wrap items-start justify-between gap-2 border-t border-[#2383e2]/20 pt-3 text-xs">
+        <details className="group/current border-t border-[#2383e2]/20 pt-3 text-xs">
+          <summary className="flex cursor-pointer list-none flex-wrap items-start justify-between gap-2 rounded py-1 outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#2383e2] [&::-webkit-details-marker]:hidden">
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-2">
               <span className="rounded bg-[#2383e2]/10 px-1.5 py-0.5 font-semibold text-[#1d6b9c] dark:text-[#83bdfa]">
@@ -77,9 +80,15 @@ export default function HandoffHistory({
           </div>
           <span className="inline-flex items-center gap-1 text-[11px] text-[var(--notion-muted)]">
             <Clock3 size={12} />
-            {current.acceptedAt ? "Đang xử lý" : "Chờ nhận việc"}
+            {currentActions ? "Xem phản hồi" : current.acceptedAt ? "Đang xử lý" : "Chờ phản hồi"}
+            <ChevronDown size={13} className="group-open/current:rotate-180" />
           </span>
-        </div>
+          </summary>
+          <div className="mt-2 space-y-2">
+            {currentActions}
+            {!completed&&<p className="text-[var(--notion-muted)]">Chỉ người được giao mới có thể nhận hoặc từ chối phần việc của mình.</p>}
+          </div>
+        </details>
       )}
       {current && (current.note || current.result) && (
         <details className="text-xs">

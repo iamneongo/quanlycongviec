@@ -124,7 +124,7 @@ check("Completed task labels final step correctly", () => {
 check("Pending receipt is distinct from accepted step", () => {
   const entry = step(1, true);
   delete entry.acceptedAt;
-  assert.match(render([entry]), /Chờ nhận việc/);
+  assert.match(render([entry]), /Chờ phản hồi/);
   assert.match(render([step(1, true)]), /Đang xử lý/);
 });
 check(

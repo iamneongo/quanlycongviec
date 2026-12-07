@@ -39,6 +39,7 @@ const TYPE_META: Record<
     label: "Yêu cầu sửa",
     badge: "bg-[#fdebec] text-[#b83743]",
   },
+  rejected: { icon: "↩️", label: "Từ chối nhận việc", badge: "bg-[#fdebec] text-[#b83743]" },
   accepted: {
     icon: "✅",
     label: "Đã nhận việc",

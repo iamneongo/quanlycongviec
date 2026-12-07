@@ -1572,7 +1572,7 @@ export function TaskModal({
               </form>
             )}
 
-            <HandoffHistory handoffs={handoffs} departments={departments} nowMs={nowMs} completed={!!task.completedAt || task.columnId === columns[columns.length - 1]?.id} onPreview={setPreviewDoc} />
+            <HandoffHistory handoffs={handoffs} departments={departments} nowMs={nowMs} completed={!!task.completedAt || task.columnId === columns[columns.length - 1]?.id} onPreview={setPreviewDoc} currentActions={<AssignmentReceipt kind="task" id={task.id} version={JSON.stringify([task.assignees,task.assignee,task.handoffs?.at(-1)?.id,task.completedAt])}/>} />
           </div>
 
             {/* Folder & Documents */}
@@ -1786,7 +1786,7 @@ export function TaskModal({
                 }
                 if (historyTypeFilter !== "all") {
                   if (historyTypeFilter === "handoff") {
-                    return item.action === "handoff" || item.action === "accepted";
+                    return item.action === "handoff" || item.action === "accepted" || item.action === "rejected";
                   }
                   if (historyTypeFilter === "checklist") {
                     return item.action === "checklist";

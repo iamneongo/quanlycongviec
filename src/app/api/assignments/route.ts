@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/apiAuth";
 import { getPool } from "@/lib/db";
 import { readAssignment } from "@/lib/assignmentStore";
-import { acceptAssignment, AssistantError, loadAssistantSnapshot } from "@/lib/workAssistant";
+import { respondToAssignment, AssistantError, loadAssistantSnapshot } from "@/lib/workAssistant";
 
 export async function GET(request:Request) {
   try {
@@ -22,7 +22,9 @@ export async function POST(request:Request) {
     const auth=await requireUser();if(auth.error)return auth.error;
     const body=await request.json();
     if(!body||(body.kind!=="task"&&body.kind!=="quick")||typeof body.id!=="string"||typeof body.roundId!=="string")return NextResponse.json({error:"Yêu cầu không hợp lệ."},{status:400});
-    return NextResponse.json({assignment:await acceptAssignment(auth.user,body.kind,body.id,body.roundId)});
+    if(body.action!==undefined&&body.action!=="accept"&&body.action!=="reject")return NextResponse.json({error:"Thao tác không hợp lệ."},{status:400});
+    if(body.reason!==undefined&&typeof body.reason!=="string")return NextResponse.json({error:"Lý do không hợp lệ."},{status:400});
+    return NextResponse.json({assignment:await respondToAssignment(auth.user,body.kind,body.id,body.roundId,body.action??"accept",body.reason??"")});
   }catch(error){return failure(error);}
 }
 function failure(error:unknown){return NextResponse.json({error:error instanceof AssistantError?error.message:"Không thể cập nhật nhận việc. Hãy thử lại."},{status:error instanceof AssistantError?error.status:500});}

@@ -2,12 +2,12 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript');
 const code=ts.transpileModule(fs.readFileSync('src/components/AssignmentReceipt.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX}}).outputText;
 const tick=()=>new Promise(r=>setImmediate(r));
-function harness(initial,kind='task'){
+function harness(initial,kind='task',events=new Map()){
  const slots=[],pending=[],intervals=new Set(),calls=[];let cursor=0,tree,ctx={currentUser:{id:'me'},syncStatus:'saved'},props={kind,id:'task-1',version:'v1'},reply={status:200,body:initial},postReply=null,confirmed=false,deferred=null;
  const jsx=(type,props)=>({type,props});
  const memo=(fn,deps)=>{const i=cursor++,old=slots[i];if(!old||deps.some((v,j)=>v!==old.deps[j])){old?.cleanup?.();slots[i]={deps,cleanup:null};pending.push(()=>{slots[i].cleanup=fn();});}};
- const output={};
- vm.runInNewContext(code,{exports:output,AbortController,document:{visibilityState:'visible'},require:id=>id==='react'?{
+ const output={};const eventWindow={addEventListener(type,fn){if(!events.has(type))events.set(type,new Set());events.get(type).add(fn);},removeEventListener(type,fn){events.get(type)?.delete(fn);},dispatchEvent(event){for(const fn of events.get(event.type)??[])fn(event);}};
+ vm.runInNewContext(code,{exports:output,AbortController,window:eventWindow,CustomEvent:class {constructor(type,options){this.type=type;this.detail=options.detail;}},document:{visibilityState:'visible'},require:id=>id==='react'?{
   useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return[slots[i],next=>{slots[i]=typeof next==='function'?next(slots[i]):next;}];},useRef(initial){const i=cursor++;return slots[i]??(slots[i]={current:initial});},useEffect:memo
  }:id==='react/jsx-runtime'?{jsx,jsxs:jsx}:{useWorkspace:()=>({...ctx,confirm:async options=>{calls.push({confirm:options});return confirmed;},refreshWorkspace:async()=>{calls.push({refresh:true});}})},
  setInterval(fn){intervals.add(fn);return fn;},clearInterval(fn){intervals.delete(fn);},fetch:async(url,options={})=>{
@@ -19,7 +19,7 @@ function harness(initial,kind='task'){
  function render(){cursor=0;tree=output.default(props);for(const effect of pending.splice(0))effect();return tree;}
  function flatten(n){return !n||typeof n!=='object'?[]:[n,...[n.props?.children].flat().flatMap(flatten)];}
  function text(n){return n==null||typeof n==='boolean'?'':typeof n!=='object'?String(n):[n.props?.children].flat().map(text).join('');}
- return {calls,render,async settle(){await tick();render();},text:()=>text(tree),button:()=>flatten(tree).find(n=>n.type==='button'),alert:()=>flatten(tree).find(n=>n.props?.role==='alert'),response:r=>{reply=r;},post:r=>{postReply=r;},confirm:v=>{confirmed=v;},context:c=>{ctx={...ctx,...c};},props:p=>{props={...props,...p};},poll(){for(const fn of intervals)fn();},defer:fn=>{deferred=fn;},dispose(){for(const s of slots)s?.cleanup?.();}};
+ return {calls,events,render,byText:label=>flatten(tree).find(n=>n.type==='button'&&text(n)===label),textarea:()=>flatten(tree).find(n=>n.type==='textarea'),async settle(){await tick();render();},text:()=>text(tree),button:()=>flatten(tree).find(n=>n.type==='button'),alert:()=>flatten(tree).find(n=>n.props?.role==='alert'),response:r=>{reply=r;},post:r=>{postReply=r;},confirm:v=>{confirmed=v;},context:c=>{ctx={...ctx,...c};},props:p=>{props={...props,...p};},poll(){for(const fn of intervals)fn();},defer:fn=>{deferred=fn;},dispose(){for(const s of slots)s?.cleanup?.();}};
 }
 const fixture=(extra={})=>({assignment:{roundId:'round-a',recipients:[{id:'me',name:'Member',acceptedAt:null,unknown:false},{id:'other',name:'Other',acceptedAt:null,unknown:false}]},completed:false,...extra});
 (async()=>{
@@ -43,6 +43,13 @@ const fixture=(extra={})=>({assignment:{roundId:'round-a',recipients:[{id:'me',n
  h.response({status:200,body:fixture({completed:true})});h.poll();await h.settle();
  finishOlderGet({ok:true,json:async()=>fixture()});await h.settle();
  assert.match(h.text(),/Việc đã hoàn tất/,'Responses arriving out of order preserve the newest state');assert.equal(h.button(),undefined);h.dispose();
+ h=harness(fixture());h.render();await h.settle();h.byText('Từ chối').props.onClick();h.render();
+ assert.ok(h.byText('Xác nhận từ chối').props.disabled,'Reason is required');
+ h.textarea().props.onChange({target:{value:'Bận công việc khác'}});h.render();assert.equal(h.byText('Xác nhận từ chối').props.disabled,false);
+ h.confirm(false);h.byText('Xác nhận từ chối').props.onClick();await h.settle();assert.equal(h.calls.filter(c=>c.method==='POST').length,0,'Cancel reject confirmation never writes');
+ h.post({status:200,body:{assignment:{...fixture().assignment,recipients:fixture().assignment.recipients.map(p=>p.id==='me'?{...p,rejectedAt:'2026-12-07',rejectionReason:'Bận công việc khác'}:p)}}});
+ h.confirm(true);h.byText('Xác nhận từ chối').props.onClick();await h.settle();assert.match(h.text(),/Bạn đã từ chối việc/);assert.match(h.text(),/Bận công việc khác/);assert.equal(h.byText('Nhận việc'),undefined);assert.equal(h.calls.find(c=>c.method==='POST').body.action,'reject');h.dispose();
+ h=harness(fixture());h.render();await h.settle();const inline=harness(fixture(),'task',h.events);inline.render();await inline.settle();h.confirm(true);h.byText('Nhận việc').props.onClick();await h.settle();await inline.settle();assert.match(inline.text(),/Bạn đã nhận việc/,'Top and inline actions update together without waiting for polling');h.dispose();inline.dispose();
  h=harness(fixture({completed:true}));h.render();await h.settle();assert.match(h.text(),/Việc đã hoàn tất/);assert.equal(h.button(),undefined);h.dispose();
- console.log('PASS: real effect loading/save wait, confirmation cancel/accept, independent 1/2 receipt, POST conflict recovery, GET failure/retry, unrelated user, aborted response, quick acceptance, late-poll race, out-of-order GETs and completed task');
+ console.log('PASS: real effect loading/save wait, confirmation cancel/accept, independent 1/2 receipt, POST conflict recovery, GET failure/retry, unrelated user, aborted response, quick acceptance, late-poll race, out-of-order GETs completed task, reject reason/cancel/save and synchronized controls');
 })().catch(e=>{console.error(e);process.exitCode=1;});

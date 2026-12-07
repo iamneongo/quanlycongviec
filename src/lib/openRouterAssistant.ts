@@ -53,7 +53,7 @@ export function executeWorkTool(name:string,args:Record<string,unknown>,actor:St
     if(args.state==="open")items=items.filter(item=>!item.completed);
     if(args.state==="completed")items=items.filter(item=>item.completed);
     if(args.state==="overdue")items=items.filter(item=>item.overdue);
-    if(["pending","accepted","unknown"].includes(String(args.state)))items=items.filter(item=>!item.completed&&item.recipients.some(p=>p.id===userId&&(args.state==="accepted"?Boolean(p.acceptedAt):args.state==="unknown"?p.unknown&&!p.acceptedAt:!p.unknown&&!p.acceptedAt)));
+    if(["pending","accepted","unknown"].includes(String(args.state)))items=items.filter(item=>!item.completed&&item.recipients.some(p=>p.id===userId&&(args.state==="accepted"?Boolean(p.acceptedAt):args.state==="unknown"?p.unknown&&!p.acceptedAt&&!p.rejectedAt:!p.unknown&&!p.acceptedAt&&!p.rejectedAt)));
     return {total:items.length,items:items.slice(0,50).map(compact),truncated:items.length>50};
   }
   if(name==="task_detail"){

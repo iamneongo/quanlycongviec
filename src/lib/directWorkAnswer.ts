@@ -46,7 +46,7 @@ export function directWorkAnswer(actor:StaffUser,snapshot:AssistantSnapshot,ques
     const person=item.recipients.find(person=>person.id===userId)!;
     if(state==="completed")return item.completed;
     if(item.completed)return false;
-    if(state==="pending")return !person.acceptedAt&&!person.unknown;
+    if(state==="pending")return !person.acceptedAt&&!person.rejectedAt&&!person.unknown;
     if(state==="accepted")return Boolean(person.acceptedAt);
     if(state==="overdue")return item.overdue;
     if(state==="soon")return Boolean(item.dueDate&&item.dueDate>=today&&item.dueDate<=soonDate);
@@ -62,7 +62,8 @@ export function directWorkAnswer(actor:StaffUser,snapshot:AssistantSnapshot,ques
     soon:`${subject} có **${stats.soon} việc đến hạn trong 3 ngày tới**, gồm hôm nay.`,
   };
   const bullets=state==="open"?[`- **${stats.accepted}** việc đã nhận · **${stats.pending}** việc chưa nhận.`,`- **${stats.overdue}** việc quá hạn · **${stats.soon}** việc đến hạn trong 3 ngày.`]:[];
-  const status=(item:WorkItem)=>item.completed?"đã hoàn tất":item.overdue?"đã quá hạn":item.dueDate?`hạn ${item.dueDate.split("-").reverse().join("/")}`:"chưa đặt hạn";
+  if(stats.rejected)bullets.push(`- **${stats.rejected}** việc đã từ chối nhận, chờ người giao xử lý.`);
+  const status=(item:WorkItem)=>item.recipients.find(p=>p.id===userId)?.rejectedAt?"đã từ chối nhận":item.completed?"đã hoàn tất":item.overdue?"đã quá hạn":item.dueDate?`hạn ${item.dueDate.split("-").reverse().join("/")}`:"chưa đặt hạn";
   bullets.push(...picked.map(item=>`- **${safe(item.title)}** — ${status(item)}.`));
   const legacy=stats.unknown&&["open","pending","accepted"].includes(state)?`${stats.unknown} việc cũ chưa đủ thông tin xác định ai đã nhận; mình không tính những việc này là chưa nhận.`:"";
   const more=items.length>limit?`Đang hiển thị ${limit}/${items.length} việc.${full?" Hãy hỏi phạm vi hẹp hơn để xem tiếp.":" Bạn có thể yêu cầu liệt kê tất cả."}`:"";

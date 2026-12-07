@@ -4,7 +4,7 @@ let cursor=0,fixture=null,account='receiver',confirmation=false,calls=[],states=
 const jsx=(type,props)=>({type,props});
 const exportsObject={};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/components/AssignmentReceipt.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX}}).outputText,{
- exports:exportsObject,require:id=>id==='react'?{useEffect(){},useRef:()=>({current:0}),useState(initial){const i=cursor++;const value=i===0?fixture:initial;return[value,next=>{states[i]=next;}];}}:id==='react/jsx-runtime'?{jsx,jsxs:jsx}:{useWorkspace:()=>({currentUser:{id:account},syncStatus:'saved',confirm:async()=>confirmation,refreshWorkspace:async()=>{calls.push('refresh');}})},
+ window:{dispatchEvent(){}},CustomEvent:class {constructor(type,options){this.type=type;this.detail=options.detail;}},exports:exportsObject,require:id=>id==='react'?{useEffect(){},useRef:()=>({current:0}),useState(initial){const i=cursor++;const value=i===0?fixture:initial;return[value,next=>{states[i]=next;}];}}:id==='react/jsx-runtime'?{jsx,jsxs:jsx}:{useWorkspace:()=>({currentUser:{id:account},syncStatus:'saved',confirm:async()=>confirmation,refreshWorkspace:async()=>{calls.push('refresh');}})},
  fetch:async(url,options)=>{calls.push({url,body:JSON.parse(options.body)});return {ok:true,json:async()=>({assignment:{...fixture.assignment,recipients:fixture.assignment.recipients.map(p=>({...p,acceptedAt:'2026-12-07T02:30:00Z'}))}})};}
 });
 function render(data){fixture=data;cursor=0;states=[];return exportsObject.default({kind:'task',id:'test-task'});}
@@ -20,6 +20,6 @@ const data=(recipient={},completed=false)=>({assignment:{roundId:'round-1',recip
  tree=render(data({},true));assert.match(text(tree),/Việc đã hoàn tất/);assert.equal(flatten(tree).filter(n=>n.type==='button').length,0);
  account='unrelated';tree=render(data());assert.equal(flatten(tree).filter(n=>n.type==='button').length,0,'Only the recipient sees the acceptance action');
  tree=render(null);assert.match(text(tree),/Đang tải xác nhận/);
- const source=fs.readFileSync('src/components/TaskModal.tsx','utf8');const receipt=source.indexOf('<AssignmentReceipt');assert.ok(receipt<source.indexOf('{/* Drawer Tabs */}')&&receipt<source.indexOf('{activeTab === "details"'),'Receipt remains above both tabs');assert.equal((source.match(/<AssignmentReceipt/g)||[]).length,1,'No duplicate action in the handoff section');
+ const source=fs.readFileSync('src/components/TaskModal.tsx','utf8');const receipt=source.indexOf('<AssignmentReceipt');assert.ok(receipt<source.indexOf('{/* Drawer Tabs */}')&&receipt<source.indexOf('{activeTab === "details"'),'Receipt remains above both tabs');assert.equal((source.match(/<AssignmentReceipt/g)||[]).length,2,'Top and current-step controls share server state');
  console.log('PASS: pending, legacy, accepted, completed, unrelated, loading, confirmation cancel/save, single receipt above both task tabs');
 })().catch(error=>{console.error(error);process.exitCode=1;});
