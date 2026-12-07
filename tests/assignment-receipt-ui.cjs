@@ -4,7 +4,7 @@ let cursor=0,fixture=null,account='receiver',confirmation=false,calls=[],states=
 const jsx=(type,props)=>({type,props});
 const exportsObject={};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/components/AssignmentReceipt.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX}}).outputText,{
- exports:exportsObject,require:id=>id==='react'?{useEffect(){},useState(initial){const i=cursor++;const value=i===0?fixture:initial;return[value,next=>{states[i]=next;}];}}:id==='react/jsx-runtime'?{jsx,jsxs:jsx}:{useWorkspace:()=>({currentUser:{id:account},syncStatus:'saved',confirm:async()=>confirmation,refreshWorkspace:async()=>{calls.push('refresh');}})},
+ exports:exportsObject,require:id=>id==='react'?{useEffect(){},useRef:()=>({current:0}),useState(initial){const i=cursor++;const value=i===0?fixture:initial;return[value,next=>{states[i]=next;}];}}:id==='react/jsx-runtime'?{jsx,jsxs:jsx}:{useWorkspace:()=>({currentUser:{id:account},syncStatus:'saved',confirm:async()=>confirmation,refreshWorkspace:async()=>{calls.push('refresh');}})},
  fetch:async(url,options)=>{calls.push({url,body:JSON.parse(options.body)});return {ok:true,json:async()=>({assignment:{...fixture.assignment,recipients:fixture.assignment.recipients.map(p=>({...p,acceptedAt:'2026-12-07T02:30:00Z'}))}})};}
 });
 function render(data){fixture=data;cursor=0;states=[];return exportsObject.default({kind:'task',id:'test-task'});}
